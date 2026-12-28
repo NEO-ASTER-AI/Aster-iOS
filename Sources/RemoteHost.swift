@@ -18,8 +18,15 @@ struct Turn: Decodable, Identifiable {
     let approval_details: String?
 }
 
-struct Event: Decodable { let seq: Int64 }
-struct HostStatus: Decodable { let agents: [String] }
+struct Event: Decodable { let seq: Int64; let kind: String; let text: String }
+struct Approval: Decodable, Identifiable {
+    let id: String
+    let state: String
+    let details: String
+    let kind: String
+}
+struct Entry: Decodable { let name: String; let directory: Bool }
+struct HostStatus: Decodable { let agents: [String]; let role: String }
 private struct Envelope<T: Decodable>: Decodable { let data: T }
 
 private final class Trust: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -82,7 +89,7 @@ final class RemoteHost {
 
     init(address: String, token: String, ca: Data?, device: Data?, passphrase: String) throws {
         guard let origin = URL(string: address), origin.scheme == "https", origin.host != nil,
-              origin.user == nil, origin.query == nil, origin.fragment == nil,
+              origin.user == nil, origin.password == nil, origin.query == nil, origin.fragment == nil,
               ["", "/"].contains(origin.path) else { throw URLError(.badURL) }
         self.url = origin.appendingPathComponent("v1/call")
         self.token = token
@@ -93,12 +100,22 @@ final class RemoteHost {
     deinit { client.invalidateAndCancel() }
 
     func send(_ method: String, _ values: [String: Any] = [:]) async throws -> Data {
-        var request = URLRequest(url: url, timeoutInterval: 35)
-        request.httpMethod = "POST"
-        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var body = values
         body["method"] = method
+        return try await post(body, pair: false)
+    }
+
+    func enroll(_ invite: Pairing, name: String) async throws -> DeviceKey {
+        let data = try await post(["id": invite.id, "code": invite.code, "name": name], pair: true)
+        return try JSONDecoder().decode(Envelope<DeviceKey>.self, from: data).data
+    }
+
+    private func post(_ body: [String: Any], pair: Bool) async throws -> Data {
+        let endpoint = pair ? url.deletingLastPathComponent().appendingPathComponent("pair") : url
+        var request = URLRequest(url: endpoint, timeoutInterval: 35)
+        request.httpMethod = "POST"
+        if !pair { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await client.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {

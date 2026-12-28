@@ -20,6 +20,8 @@ struct ConnectionView: View {
     @State private var error = ""
     @State private var link = ""
     @State private var name = ""
+    @State private var pairing = false
+    @State private var certificates = false
     @State private var invitation: Pairing?
     @State private var confirm = false
     @State private var fingerprint = ""
@@ -51,6 +53,7 @@ struct ConnectionView: View {
                 let key = try await client.enroll(invite, name: name)
                 try Devices.save(invite.origin, token: key.token)
                 saved = Devices.list()
+                pairing = false
                 fingerprint = key.fingerprint
                 invitation = nil
                 link = ""
@@ -66,8 +69,36 @@ struct ConnectionView: View {
                 }
             } else {
                 Form {
-                    if !error.isEmpty { Text(error).foregroundStyle(.red) }
-                    if !saved.isEmpty {
+                    Section {
+                        HStack(spacing: 16) {
+                            Image("AsterMark").resizable().frame(width: 56, height: 56)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Aster").font(.title.bold())
+                                Text("连接远程工作区").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        Picker("连接方式", selection: $pairing) {
+                            Text("令牌登录").tag(false)
+                            Text("邀请配对").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 0, trailing: 0))
+                        .onChange(of: pairing) { _, _ in
+                            link = ""
+                            token = ""
+                            error = ""
+                        }
+                    }.listRowBackground(Color.clear)
+                    if !error.isEmpty { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
+                    if !fingerprint.isEmpty {
+                        Section("请在桌面核对指纹并授权") {
+                            Text(fingerprint).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                        }
+                    }
+                    if !saved.isEmpty && !pairing {
                         Section("已配对主机") {
                             ForEach(saved, id: \.self) { origin in
                                 Button { login(origin, savedKey: true) } label: { Label(origin, systemImage: "server.rack") }
@@ -80,38 +111,56 @@ struct ConnectionView: View {
                             }
                         }
                     }
-                    Section("连接工作区") {
-                        TextField("HTTPS 服务器或中继地址", text: $address).keyboardType(.URL)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("访问令牌", text: $token)
-                        Button("连接") { login(address, savedKey: false) }.disabled(address.isEmpty || token.isEmpty)
+                    Section {
+                        Label {
+                            TextField(pairing ? "备用 HTTPS 地址（可选）" : "HTTPS 服务器或中继地址", text: $address)
+                                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        } icon: { Image(systemName: "server.rack").foregroundStyle(.tint) }
+                        if pairing {
+                            SecureField("粘贴 aster://pair 邀请", text: $link)
+                            TextField("设备名称", text: $name)
+                            Button("申请配对") {
+                                do {
+                                    invitation = try Pairing(link: link, fallback: address)
+                                    confirm = true
+                                } catch { self.error = "请检查邀请链接" }
+                            }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || link.isEmpty)
+                        } else {
+                            Label {
+                                SecureField("访问令牌", text: $token)
+                            } icon: { Image(systemName: "key").foregroundStyle(.tint) }
+                            Button { login(address, savedKey: false) } label: {
+                                Text("连接工作区").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent).controlSize(.large)
+                            .disabled(address.isEmpty || token.isEmpty)
+                        }
+                    } footer: {
+                        Text(pairing ? "先在桌面生成邀请。只有邀请中缺少主机时才需要填写备用地址。" : "没有访问令牌？可以使用桌面生成的邀请配对。")
                     }
-                    Section("设备配对") {
-                        SecureField("粘贴 aster://pair 邀请", text: $link)
-                        TextField("设备名称", text: $name)
-                        Button("申请配对") {
-                            do {
-                                invitation = try Pairing(link: link, fallback: address)
-                                confirm = true
-                            } catch { self.error = "请检查邀请链接" }
-                        }.disabled(name.isEmpty || link.isEmpty)
-                        if !fingerprint.isEmpty {
-                            Text("请在桌面核对指纹并授权").font(.headline)
-                            Text(fingerprint).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                    if !pairing {
+                        Section {
+                            DisclosureGroup(isExpanded: $certificates) {
+                                Button(ca == nil ? "选择服务器 CA（DER）" : "更换服务器 CA") {
+                                    choosingRoot = true
+                                    importing = true
+                                }
+                                Button(device == nil ? "选择设备证书（PKCS#12）" : "更换设备证书") {
+                                    choosingRoot = false
+                                    importing = true
+                                }
+                                SecureField("证书密码", text: $passphrase)
+                                if ca != nil || device != nil {
+                                    Button("清除当前证书", role: .destructive) {
+                                        ca = nil
+                                        device = nil
+                                        passphrase = ""
+                                    }
+                                }
+                            } label: { Label("证书中继", systemImage: "lock.shield") }
                         }
                     }
-                    Section("证书中继") {
-                        Button(ca == nil ? "选择服务器 CA（DER）" : "更换服务器 CA") {
-                            choosingRoot = true
-                            importing = true
-                        }
-                        Button(device == nil ? "选择设备证书（PKCS#12）" : "更换设备证书") {
-                            choosingRoot = false
-                            importing = true
-                        }
-                        SecureField("证书密码", text: $passphrase)
-                    }
-                }.navigationTitle("Aster").task { saved = Devices.list() }
+                }.navigationBarTitleDisplayMode(.inline).task { saved = Devices.list() }
                 .alert("确认配对主机", isPresented: $confirm) {
                     Button("取消", role: .cancel) {}
                     Button("提交") { pair() }

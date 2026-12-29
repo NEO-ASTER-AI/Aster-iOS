@@ -42,6 +42,7 @@ PY
 }
 trap cleanup EXIT
 xcrun simctl bootstatus "$device" -b
+bash smoke.sh "$device"
 openssl x509 -in "$ASTER_TEST_CA" -outform der -out "$RUNNER_TEMP/aster-ca.der"
 xcrun simctl keychain "$device" add-root-cert "$RUNNER_TEMP/aster-ca.der"
 python3 - <<'PY'

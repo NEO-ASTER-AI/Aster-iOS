@@ -134,7 +134,7 @@ private struct Composer: View {
             }
             Button { library = true } label: {
                 Label("记忆库", systemImage: "books.vertical")
-            }.accessibilityIdentifier("library")
+            }.accessibilityLabel("记忆库").accessibilityIdentifier("library")
             Spacer()
             Button { Task { await send() } } label: {
                 if sending { ProgressView() }

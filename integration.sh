@@ -15,6 +15,11 @@ screens="$PWD/build/remote-attachments"
 cleanup() {
   rm -f UITests/LocalFixture.plist
   if [[ -d $out ]]; then
+    xcrun xcresulttool get test-results summary --path "$out" | python3 -c '
+import json, sys
+result = json.load(sys.stdin)
+for failure in result.get("testFailures", []):
+    print("Failed XCTest:", failure.get("testName"),str(failure.get("failureText",""))[:300])' || true
     xcrun xcresulttool export attachments --path "$out" --output-path "$screens" || true
     python3 - "$screens" <<'PY'
 import json, sys, shutil
@@ -25,7 +30,7 @@ if manifest.exists():
     for case in json.loads(manifest.read_text()):
         for item in case.get("attachments", []):
             name = item.get("suggestedHumanReadableName","")
-            for label in ("board","library","thread","approval","terminal"):
+            for label in ("board","library","thread","approval","terminal","opened","failure"):
                 if name.startswith("aster-"+label):
                     file = root / item["exportedFileName"]
                     if file.is_file() and file.read_bytes().startswith(b"\x89PNG"):

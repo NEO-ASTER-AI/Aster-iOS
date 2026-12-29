@@ -178,7 +178,9 @@ struct SessionsView: View {
 
     private func card(_ item: SessionCard) -> some View {
         HStack(alignment: .top) {
-            Button { selected = item.session } label: {
+            NavigationLink {
+                ThreadView(host: host, session: item.session, role: role, access: info?.access[item.session.agent])
+            } label: {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text(item.session.title).font(.headline).lineLimit(2)
@@ -191,7 +193,10 @@ struct SessionsView: View {
                     Label("\(item.session.agent)  ·  \(item.turns) 轮", systemImage: "terminal")
                         .font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("openSession")
+            }.buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(item.session.title + "，" + item.session.agent)
+                .accessibilityIdentifier("openSession")
             if role != "viewer" {
                 Menu { menu(item) } label: {
                     Image(systemName: "ellipsis").frame(width: 34, height: 34)

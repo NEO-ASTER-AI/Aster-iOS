@@ -11,9 +11,13 @@ final class RemoteUITests: XCTestCase {
         }
         let app = XCUIApplication()
         app.launch()
+        var signedIn = false
         func control(_ id: String) -> XCUIElement {
             let element = app.descendants(matching: .any).matching(identifier: id).firstMatch
-            XCTAssertTrue(element.waitForExistence(timeout: 18), "Expected \(id)")
+            if !element.waitForExistence(timeout: 18) {
+                if signedIn { shot("failure") }
+                XCTFail("Expected \(id)")
+            }
             return element
         }
         func fill(_ id: String, _ value: String) {
@@ -32,8 +36,11 @@ final class RemoteUITests: XCTestCase {
         fill("bearer", credential)
         control("connect").tap()
         _ = control("openSession")
+        signedIn = true
         shot("board")
         control("openSession").tap()
+        _ = control("workspace")
+        shot("opened")
         control("library").tap()
         _ = control("attachNote")
         shot("library")

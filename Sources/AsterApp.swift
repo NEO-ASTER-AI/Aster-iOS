@@ -161,6 +161,13 @@ struct ConnectionView: View {
                         }
                     }
                 }.navigationBarTitleDisplayMode(.inline).task { saved = Devices.list() }
+                .onChange(of: address) { _, _ in
+                    token = ""
+                    ca = nil
+                    device = nil
+                    passphrase = ""
+                    error = ""
+                }
                 .alert("确认配对主机", isPresented: $confirm) {
                     Button("取消", role: .cancel) {}
                     Button("提交") { pair() }

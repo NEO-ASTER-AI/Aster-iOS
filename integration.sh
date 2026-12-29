@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# The CA and XCTest bundle are scoped to this freshly-created CI simulator.
+set -euo pipefail
+test "${GITHUB_ACTIONS:-}" = true
+test ! -e UITests/LocalFixture.plist
+read -r model runtime < <(xcrun simctl list devices available --json | python3 -c '
+import json, sys
+options = [(d["deviceTypeIdentifier"], runtime)
+    for runtime, devices in json.load(sys.stdin)["devices"].items() if ".iOS-" in runtime
+    for d in devices if d["name"].startswith("iPhone")]
+print(*options[0])')
+device=$(xcrun simctl create "Aster-UITests-$GITHUB_RUN_ID" "$model" "$runtime")
+out="$PWD/build/remote.xcresult"
+screens="$PWD/build/remote-attachments"
+cleanup() {
+  rm -f UITests/LocalFixture.plist
+  if [[ -d $out ]]; then
+    xcrun xcresulttool export attachments --path "$out" --output-path "$screens" || true
+    python3 - "$screens" <<'PY'
+import json, sys, shutil
+from pathlib import Path
+root = Path(sys.argv[1])
+manifest = root / "manifest.json"
+if manifest.exists():
+    for case in json.loads(manifest.read_text()):
+        for item in case.get("attachments", []):
+            name = item.get("suggestedHumanReadableName","")
+            for label in ("board","library","thread","approval","terminal"):
+                if name.startswith("aster-"+label):
+                    file = root / item["exportedFileName"]
+                    if file.is_file() and file.read_bytes().startswith(b"\x89PNG"):
+                        shutil.copyfile(file, label + ".png")
+PY
+  fi
+  xcrun simctl shutdown "$device" || true
+  xcrun simctl delete "$device" || true
+}
+trap cleanup EXIT
+xcrun simctl bootstatus "$device" -b
+openssl x509 -in "$ASTER_TEST_CA" -outform der -out "$RUNNER_TEMP/aster-ca.der"
+xcrun simctl keychain "$device" add-root-cert "$RUNNER_TEMP/aster-ca.der"
+python3 - <<'PY'
+import os, plistlib
+with open("UITests/LocalFixture.plist", "xb") as dest:
+    plistlib.dump({"origin": "https://localhost:" + os.environ["ASTER_TEST_PORT"],
+                   "credential": os.environ["ASTER_TEST_TOKEN"]}, dest)
+PY
+xcodegen generate
+xcodebuild test -project Aster.xcodeproj -scheme Aster -destination "platform=iOS Simulator,id=$device" \
+  -parallel-testing-enabled NO -only-testing:AsterUITests -derivedDataPath build \
+  -resultBundlePath "$out" -quiet

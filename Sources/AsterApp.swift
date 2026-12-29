@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 @main
 struct AsterApp: App {
     var body: some Scene {
-        WindowGroup { ConnectionView().tint(Color(red: 0.20, green: 0.39, blue: 0.89)) }
+        WindowGroup { ConnectionView().tint(Color.aster) }
     }
 }
 
@@ -71,14 +71,7 @@ struct ConnectionView: View {
                 Form {
                     Section {
                         VStack(alignment: .leading, spacing: 22) {
-                            HStack(spacing: 16) {
-                                Image("AsterMark").renderingMode(.original).resizable().frame(width: 56, height: 56)
-                                    .accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text("Aster").font(.title.bold())
-                                    Text("连接远程工作区").font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }
+                            AsterHeader()
                             Picker("连接方式", selection: $pairing) {
                                 Text("令牌登录").tag(false)
                                 Text("邀请配对").tag(true)
@@ -90,7 +83,7 @@ struct ConnectionView: View {
                                 error = ""
                             }
                         }
-                        .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 6, trailing: 8))
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     }.listRowBackground(Color.clear)
                     if !error.isEmpty { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
                     if !fingerprint.isEmpty {
@@ -114,7 +107,7 @@ struct ConnectionView: View {
                     Section {
                         Label {
                             TextField(pairing ? "备用 HTTPS 地址（可选）" : "HTTPS 服务器或中继地址", text: $address)
-                                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .accessibilityIdentifier("origin").keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         } icon: { Image(systemName: "server.rack").foregroundStyle(.tint) }
                         if pairing {
                             SecureField("粘贴 aster://pair 邀请", text: $link)
@@ -127,13 +120,13 @@ struct ConnectionView: View {
                             }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || link.isEmpty)
                         } else {
                             Label {
-                                SecureField("访问令牌", text: $token)
+                                SecureField("访问令牌", text: $token).accessibilityIdentifier("bearer")
                             } icon: { Image(systemName: "key").foregroundStyle(.tint) }
                             Button { login(address, savedKey: false) } label: {
                                 Text("连接工作区").frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.borderedProminent).controlSize(.large)
-                            .disabled(address.isEmpty || token.isEmpty)
+                            .disabled(address.isEmpty || token.isEmpty).accessibilityIdentifier("connect")
                         }
                     } footer: {
                         Text(pairing ? "先在桌面生成邀请。只有邀请中缺少主机时才需要填写备用地址。" : "没有访问令牌？可以使用桌面生成的邀请配对。")
@@ -173,164 +166,16 @@ struct ConnectionView: View {
                     Button("提交") { pair() }
                 } message: { Text(invitation?.origin ?? "") }
                 .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
-                    do {
-                        let file = try result.get()
-                        guard file.startAccessingSecurityScopedResource() else { throw URLError(.noPermissionsToReadFile) }
-                        defer { file.stopAccessingSecurityScopedResource() }
-                        let data = try Data(contentsOf: file)
-                        if choosingRoot { ca = data } else { device = data }
-                    } catch { self.error = error.localizedDescription }
-                }
-            }
-        }
-    }
-}
-
-struct SessionsView: View {
-    let host: RemoteHost
-    @State private var sessions = [Session]()
-    @State private var agents = [String]()
-    @State private var agent = ""
-    @State private var title = ""
-    @State private var error = ""
-    @State private var filter = ""
-    @State private var role = "viewer"
-
-    func reload() async {
-        do {
-            let status: HostStatus = try await host.call("status")
-            role = status.role
-            agents = status.agents
-            if !agents.contains(agent) { agent = agents.first ?? "" }
-            sessions = try await host.call("sessions")
-            error = ""
-        } catch { self.error = error.localizedDescription }
-    }
-    func change(_ method: String, _ params: [String: Any]) {
-        Task {
-            do {
-                _ = try await host.send(method, params)
-                if method == "create" { title = "" }
-                await reload()
-            } catch { self.error = error.localizedDescription }
-        }
-    }
-    var body: some View {
-        List {
-            if role != "viewer" {
-                Section("创建会话") {
-                    Picker("Agent", selection: $agent) {
-                        ForEach(agents, id: \.self) { Text($0) }
+                    let requestedOrigin = address
+                    let root = choosingRoot
+                    Task {
+                        do {
+                            let file = try result.get()
+                            let data = try await NativeFile.read(file, limit: 1_048_576)
+                            guard requestedOrigin == address else { return }
+                            if root { ca = data } else { device = data }
+                        } catch { self.error = error.localizedDescription }
                     }
-                    TextField("会话标题", text: $title)
-                    Button("新建会话") { change("create", ["title": title, "agent": agent]) }
-                        .disabled(title.isEmpty || agent.isEmpty)
-                }
-            }
-            if !error.isEmpty { Text(error).foregroundStyle(.red) }
-            Section("会话与归档") {
-                ForEach(sessions.filter { filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter) }) { session in
-                    if session.archived {
-                        if role != "viewer" {
-                            Button("恢复  ·  " + session.title) { change("archive", ["session":session.id,"archived":false]) }
-                        }
-                    } else {
-                        NavigationLink {
-                            ThreadView(host: host, session: session, role: role)
-                        } label: {
-                            VStack(alignment: .leading) {
-                                Text(session.title).font(.headline)
-                                Text(session.agent).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }.swipeActions {
-                            if role != "viewer" {
-                                Button("归档") { change("archive", ["session": session.id,"archived":true]) }
-                                Button("分支") { change("fork", ["session":session.id,"title":session.title + " · 分支"]) }
-                            }
-                        }
-                    }
-                }
-            }
-        }.navigationTitle("会话").searchable(text: $filter).refreshable { await reload() }.task { await reload() }
-    }
-}
-
-struct ThreadView: View {
-    let host: RemoteHost
-    let session: Session
-    let role: String
-    @Environment(\.scenePhase) private var phase
-    @State private var turns = [Turn]()
-    @State private var approvals = [Approval]()
-    @State private var draft = ""
-    @State private var error = ""
-    @State private var request = UUID()
-    @State private var cursor: Int64 = 0
-
-    func action(_ method: String, _ values: [String: Any]) {
-        Task {
-            do {
-                _ = try await host.send(method, values)
-                if method == "submit", draft == values["prompt"] as? String { draft = "" }
-                self.error = ""
-            } catch { self.error = error.localizedDescription }
-        }
-    }
-    func review(_ id: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("待审批", systemImage: "checkmark.shield").foregroundStyle(.orange)
-            Text(detail).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-            HStack {
-                Button("拒绝") { action("decide", ["id": id, "allow": false]) }
-                Button("批准一次") { action("decide", ["id": id, "allow": true]) }.buttonStyle(.borderedProminent)
-            }
-        }.buttonStyle(.bordered)
-    }
-    var body: some View {
-        List {
-            ForEach(approvals) { item in
-                if item.state == "pending" && !item.details.isEmpty { review(item.id, item.details) }
-            }
-            ForEach(turns) { item in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(item.prompt).bold()
-                    Text(item.state).font(.caption).foregroundStyle(.secondary)
-                    Text(item.output).textSelection(.enabled)
-                    if let message = item.error { Text(message).foregroundStyle(.red) }
-                    if role != "viewer" && ["queued", "running"].contains(item.state) {
-                        Button("停止") { action("cancel", ["id": item.id]) }
-                    }
-                    if let id = item.approval, let detail = item.approval_details { review(id,detail) }
-                }.buttonStyle(.bordered)
-            }
-        }.navigationTitle(session.title).toolbar {
-            NavigationLink { Workspace(host: host, session: session.id, role: role) }
-                label: { Label("工作区", systemImage:"folder") }
-        }.safeAreaInset(edge: .bottom) {
-            VStack {
-                if !error.isEmpty { Text(error).foregroundStyle(.red) }
-                if role != "viewer" {
-                    HStack {
-                        TextField("输入任务", text: $draft, axis: .vertical).textFieldStyle(.roundedBorder)
-                            .onChange(of: draft) { request = UUID() }
-                        Button("发送") {
-                            action("submit", ["id": request.uuidString.lowercased(), "session": session.id, "prompt": draft])
-                        }.disabled(draft.isEmpty).buttonStyle(.borderedProminent)
-                    }
-                }
-            }.padding().background(.regularMaterial)
-        }.task(id: phase) {
-            guard phase == .active else { return }
-            while !Task.isCancelled {
-                do {
-                    turns = try await host.call("history", ["session": session.id])
-                    approvals = try await host.call("approvals", ["session":session.id])
-                    let events: [Event] = try await host.call("events", ["session": session.id, "after": cursor, "wait_ms": 20000])
-                    if let last = events.last { cursor = last.seq }
-                } catch {
-                    if Task.isCancelled { return }
-                    self.error = error.localizedDescription
-                    try? await Task.sleep(for: .seconds(3))
                 }
             }
         }

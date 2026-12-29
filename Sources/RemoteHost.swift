@@ -16,6 +16,8 @@ struct Turn: Decodable, Identifiable {
     let error: String?
     let approval: String?
     let approval_details: String?
+    let files: [AttachmentInfo]?
+    let memories: [NoteRef]?
 }
 
 struct Event: Decodable { let seq: Int64; let kind: String; let text: String }
@@ -26,7 +28,20 @@ struct Approval: Decodable, Identifiable {
     let kind: String
 }
 struct Entry: Decodable { let name: String; let directory: Bool }
-struct HostStatus: Decodable { let agents: [String]; let role: String }
+struct Access: Decodable {
+    let files, write_files, git, git_write, worktrees, terminal: Bool
+}
+struct HostStatus: Decodable {
+    let agents: [String]
+    let role: String
+    let cursor: Int64
+    let access: [String: Access]
+}
+struct RemoteError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
 private struct Envelope<T: Decodable>: Decodable { let data: T }
 
 private final class Trust: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -86,6 +101,7 @@ final class RemoteHost {
     private let url: URL
     private let token: String
     private let client: URLSession
+    var addressLabel: String { (url.host ?? "") + (url.port.map { ":" + String($0) } ?? "") }
 
     init(address: String, token: String, ca: Data?, device: Data?, passphrase: String) throws {
         guard let origin = URL(string: address), origin.scheme == "https", origin.host != nil,
@@ -118,8 +134,13 @@ final class RemoteHost {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await client.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw URLError(.badServerResponse)
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        switch http.statusCode {
+        case 200: break
+        case 400: throw RemoteError("操作未被接受，请核对内容和当前版本。")
+        case 401: throw RemoteError("设备尚未获准或凭据已失效。")
+        case 403: throw RemoteError("此设备没有操作权限。")
+        default: throw URLError(.badServerResponse)
         }
         return data
     }

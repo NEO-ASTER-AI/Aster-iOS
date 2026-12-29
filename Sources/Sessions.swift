@@ -9,8 +9,12 @@ struct SessionCard: Identifiable, Decodable {
     let pending: Int
     let turns: Int
     let paused: Bool
+    let pinned: Bool?
+    let questions, artifacts: Int?
+    let question_run: String?
+    var needsAction: Bool { pending > 0 || (questions ?? 0) > 0 }
     var id: String { session.id }
-    var badge: String { pending > 0 ? "pending" : paused ? "paused" : state }
+    var badge: String { pending > 0 ? "pending" : needsAction ? "question" : paused ? "paused" : state }
 }
 
 private struct SessionAction: Identifiable {
@@ -87,6 +91,8 @@ private struct SessionForm: View {
 
 struct SessionsView: View {
     let host: RemoteHost
+    @State private var unread = 0
+    @State private var revision = 0
     @State private var cards = [SessionCard]()
     @State private var trash = [Session]()
     @State private var info: HostStatus?
@@ -102,66 +108,95 @@ struct SessionsView: View {
     private var active: [SessionCard] { cards.filter { !$0.session.archived } }
     private var visible: [SessionCard] {
         cards.filter {
-            $0.session.archived == (tab == 1) && matches($0.session.title + " " + $0.session.agent + " " + $0.preview)
+            (tab == 3 ? $0.needsAction : $0.session.archived == (tab == 1)) &&
+            matches($0.session.title + " " + $0.session.agent + " " + $0.preview)
         }
     }
     private func matches(_ text: String) -> Bool { filter.isEmpty || text.localizedCaseInsensitiveContains(filter) }
 
-    private func reload() async {
-        do {
-            let current: HostStatus = try await host.call("status")
-            let board: [SessionCard] = try await host.call("board")
-            let deleted: [Session] = try await host.call("trash")
-            try Task.checkCancellation()
-            info = current
-            cards = board
-            trash = deleted
-            error = ""
-        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    private func refresh(_ status: HostStatus) async throws {
+        let board: [SessionCard] = try await host.call("board")
+        let deleted: [Session] = try await host.call("trash")
+        let inbox: [WorkspaceNotice] = try await host.call("inbox")
+        try Task.checkCancellation()
+        info = status
+        cards = board
+        trash = deleted
+        unread = inbox.filter { !$0.seen }.count
+        error = ""
     }
     private func change(_ method: String, _ args: [String: Any]) {
         Task {
             do {
                 _ = try await host.send(method, args)
-                await reload()
+                revision += 1
             } catch { self.error = error.localizedDescription }
         }
     }
 
-    private func metric(_ number: Int, _ name: String, _ tint: Color = .aster) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(number, format: .number).font(.system(.title, design: .rounded).bold())
+    private func metric(_ number: Int, _ name: String, _ tint: Color = .white) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(number, format: .number).font(.system(.title2, design: .rounded).bold())
                 .foregroundStyle(tint).contentTransition(.numericText())
-            Text(name).font(.caption).foregroundStyle(.secondary)
+            Text(name).font(.caption).foregroundStyle(.white.opacity(0.78))
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
-    private var overview: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Image("AsterMark").resizable().frame(width: 40, height: 40).accessibilityHidden(true)
+    @ViewBuilder private var overview: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Image("AsterMark").resizable().frame(width: 38, height: 38).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(host.addressLabel).font(.headline).lineLimit(1)
+                    Text(host.addressLabel).font(.headline).lineLimit(1).truncationMode(.middle)
                     if let info {
                         Text("\(info.agents.count) 个 Agent  ·  \(roleTitle(role))")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.white.opacity(0.80))
                     }
                 }
                 Spacer()
-                if info == nil { ProgressView() }
-                else { Image(systemName: "network").foregroundStyle(error.isEmpty ? Color.teal : Color.orange) }
-            }
-            if info != nil {
-                HStack {
-                    metric(active.count, "活跃会话")
-                    metric(active.filter { $0.state == "running" }.count, "执行中", .teal)
-                    metric(active.reduce(0) { $0 + $1.pending }, "待审批", .orange)
+                if info == nil && error.isEmpty { ProgressView().tint(.white) }
+                else {
+                    Image(systemName: error.isEmpty ? "network" : "exclamationmark.triangle")
+                        .foregroundStyle(error.isEmpty ? Color.mint : Color.orange)
+                        .accessibilityLabel(error.isEmpty ? "已连接" : "同步异常")
                 }
             }
-        }.panel()
+            if info != nil {
+                Divider().overlay(.white.opacity(0.2))
+                HStack {
+                    metric(active.count, "活跃会话")
+                    metric(active.filter { $0.state == "running" }.count, "执行中", .mint)
+                    metric(cards.filter(\.needsAction).count, "待办会话", Color(red: 1, green: 0.81, blue: 0.50))
+                }
+            }
+        }.foregroundStyle(.white).workspaceBanner()
+        HStack(spacing: 10) {
+            NavigationLink {
+                ActivityCenter(host: host)
+            } label: {
+                HStack(spacing: 6) {
+                    Label("收件箱", systemImage: "tray")
+                    if unread > 0 {
+                        Text("\(unread)").font(.caption.bold()).foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.indigo, in: Capsule())
+                    }
+                }.frame(maxWidth: .infinity, minHeight: 46)
+            }.accessibilityIdentifier("inbox")
+            NavigationLink {
+                UsageView(host: host, sessions: cards.map(\.session))
+            } label: {
+                Label("模型用量", systemImage: "chart.bar")
+                    .frame(maxWidth: .infinity, minHeight: 46)
+            }.accessibilityIdentifier("usage")
+        }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).disabled(info == nil)
     }
     @ViewBuilder private func menu(_ item: SessionCard) -> some View {
         let s = item.session
         if !s.archived {
+            Button(item.pinned == true ? "取消置顶" : "置顶会话") {
+                change("pin", ["session": s.id, "pinned": item.pinned != true])
+            }
+            Button("打开侧聊") { action = SessionAction(title: "侧聊", method: "side", parent: s) }
             Button("重命名") { action = SessionAction(title: "重命名", method: "rename", parent: s) }
             Button("复制分支") { action = SessionAction(title: "分支", method: "fork", parent: s) }
             Button("启动子代理") { action = SessionAction(title: "子代理", method: "subagent", parent: s) }
@@ -177,41 +212,62 @@ struct SessionsView: View {
     }
 
     private func card(_ item: SessionCard) -> some View {
-        HStack(alignment: .top) {
-            NavigationLink {
-                ThreadView(host: host, session: item.session, role: role, access: info?.access[item.session.agent])
-            } label: {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text(item.session.title).font(.headline).lineLimit(2)
-                        Spacer()
-                        StatusBadge(state: item.badge)
-                    }
-                    if !item.preview.isEmpty {
-                        Text(item.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                    Label("\(item.session.agent)  ·  \(item.turns) 轮", systemImage: "terminal")
-                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(item.session.title + "，" + item.session.agent)
-                .accessibilityIdentifier("openSession")
-            if role != "viewer" {
-                Menu { menu(item) } label: {
-                    Image(systemName: "ellipsis").frame(width: 34, height: 34)
-                        .background(Color.aster.opacity(0.08), in: Circle())
-                }.accessibilityLabel("会话操作")
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top) {
+                NavigationLink {
+                    ThreadView(host: host, session: item.session, role: role, access: info?.access[item.session.agent])
+                } label: {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            if item.pinned == true {
+                                Image(systemName: "pin.fill").font(.caption).foregroundStyle(Color.aster)
+                            }
+                            Text(item.session.title).font(.headline).lineLimit(2)
+                            Spacer(minLength: 2)
+                            StatusBadge(state: item.badge).layoutPriority(1)
+                        }
+                        if !item.preview.isEmpty {
+                            Text(item.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        HStack(spacing: 9) {
+                            Label("\(item.session.agent)  ·  \(item.turns) 轮", systemImage: "terminal")
+                                .lineLimit(1).truncationMode(.middle)
+                            if item.queued > 0 { Label("\(item.queued)", systemImage: "clock") }
+                            if let count = item.artifacts, count > 0 {
+                                Label("\(count)", systemImage: "doc.text")
+                            }
+                        }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(item.session.title + "，" + item.session.agent)
+                    .accessibilityValue(item.pinned == true ? "已置顶" : "")
+                    .accessibilityIdentifier("openSession")
+                if role != "viewer" {
+                    Menu { menu(item) } label: {
+                        Image(systemName: "ellipsis").frame(width: 34, height: 34)
+                            .background(Color.aster.opacity(0.08), in: Circle()).frame(width: 44, height: 44)
+                    }.accessibilityLabel("会话操作").accessibilityIdentifier("sessionMenu")
+                }
+            }
+            if let id = item.question_run, (item.questions ?? 0) > 0 {
+                Divider()
+                NavigationLink {
+                    RunInspector(host: host, runID: id, role: role)
+                } label: {
+                    Label("查看提问  ·  \(item.questions ?? 0)", systemImage: "questionmark.bubble")
+                        .font(.subheadline.weight(.semibold)).frame(minHeight: 40)
+                }.accessibilityIdentifier("openQuestion")
             }
         }.panel()
     }
-
     private var contents: some View {
         LazyVStack(spacing: 14) {
             overview
             Feedback(message: error)
             Picker("筛选会话", selection: $tab) {
                 Text("会话").tag(0)
+                Text("待办").tag(3)
                 Text("归档").tag(1)
                 Text("回收站").tag(2)
             }.pickerStyle(.segmented)
@@ -227,7 +283,7 @@ struct SessionsView: View {
                 }
             } else {
                 if visible.isEmpty && info != nil {
-                    ContentUnavailableView(filter.isEmpty ? "暂无会话" : "没有匹配的会话", systemImage: "bubble.left.and.bubble.right")
+                    ContentUnavailableView(filter.isEmpty ? (tab == 3 ? "暂时没有待办" : "暂无会话") : "没有匹配的会话", systemImage: "bubble.left.and.bubble.right")
                 }
                 ForEach(visible) { item in card(item) }
             }
@@ -239,8 +295,11 @@ struct SessionsView: View {
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("工作区")
             .searchable(text: $filter, prompt: "搜索标题、Agent 或最近的任务")
-            .task(id: phase) { if phase == .active { await reload() } }
-            .refreshable { await reload() }
+            .task(id: phase == .active ? revision : -1) {
+                guard phase == .active else { return }
+                await watchWorkspace(host, update: refresh, failed: { error = $0 })
+            }
+            .refreshable { revision += 1 }
             .toolbar {
                 if role != "viewer" {
                     Button {
@@ -251,7 +310,8 @@ struct SessionsView: View {
             }
             .sheet(item: $action) { command in
                 SessionForm(host: host, action: command, agents: info?.agents ?? []) { result in
-                    Task { await reload(); selected = result }
+                    revision += 1
+                    selected = result
                 }
             }
             .navigationDestination(item: $selected) { item in

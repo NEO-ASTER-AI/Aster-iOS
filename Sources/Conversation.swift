@@ -39,7 +39,7 @@ private struct MarkdownBlock: Identifiable {
     }
 }
 
-private struct Answer: View {
+struct Answer: View {
     let source: String
     @State private var blocks = [MarkdownBlock]()
     var body: some View {

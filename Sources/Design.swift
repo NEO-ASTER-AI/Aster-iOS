@@ -69,12 +69,13 @@ struct StatusBadge: View {
     private var label: String {
         ["completed": "已完成", "queued": "排队中", "running": "执行中", "cancelled": "已取消",
          "cancelling": "停止中", "failed": "失败", "interrupted": "中断", "pending": "待审批",
+         "question": "待回答", "ready": "就绪", "approval": "待审批", "paused_run": "已暂停",
          "approved": "已批准", "rejected": "已拒绝", "paused": "队列暂停", "idle": "就绪"][state] ?? state
     }
     private var color: Color {
         switch state {
         case "failed", "rejected": return .red
-        case "pending", "paused": return .orange
+        case "pending", "question", "approval", "paused_run", "paused": return .orange
         case "completed", "approved": return .teal
         case "idle", "cancelled", "interrupted": return .secondary
         default: return .aster
@@ -98,6 +99,13 @@ struct Feedback: View {
 }
 
 extension View {
+    func workspaceBanner() -> some View {
+        padding(18).frame(maxWidth: .infinity, alignment: .leading)
+            .background(LinearGradient(colors: [Color(red: 0.06, green: 0.12, blue: 0.23),
+                                                Color(red: 0.19, green: 0.27, blue: 0.54)],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing),
+                        in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
     func panel(_ color: Color = Color(uiColor: .secondarySystemGroupedBackground)) -> some View {
         padding(16).frame(maxWidth: .infinity, alignment: .leading)
             .background(color, in: RoundedRectangle(cornerRadius: 20, style: .continuous))

@@ -2,7 +2,13 @@ import XCTest
 
 final class RemoteUITests: XCTestCase {
     @MainActor
-    func testWorkspace() throws {
+    func testWorkspace() throws { try exercise(activity: false) }
+
+    @MainActor
+    func testWorkspaceActivity() throws { try exercise(activity: true) }
+
+    @MainActor
+    private func exercise(activity: Bool) throws {
         continueAfterFailure = false
         guard let file = Bundle(for: type(of: self)).url(forResource: "LocalFixture", withExtension: "plist"),
               let config = NSDictionary(contentsOf: file) as? [String: String],
@@ -37,6 +43,23 @@ final class RemoteUITests: XCTestCase {
         control("connect").tap()
         _ = control("openSession")
         signedIn = true
+        if activity {
+            control("inbox").tap()
+            _ = control("notice.WorkflowQuestion")
+            shot("inbox")
+            control("notice.WorkflowQuestion").tap()
+            fill("workflowAnswer", "core")
+            shot("question")
+            control("submitAnswer").tap()
+            XCTAssertTrue(app.staticTexts["已完成"].firstMatch.waitForExistence(timeout: 18))
+            app.navigationBars.buttons.firstMatch.tap()
+            _ = control("notice.WorkflowCompleted")
+            app.navigationBars.buttons.firstMatch.tap()
+            control("usage").tap()
+            XCTAssertTrue(app.staticTexts["每日用量"].waitForExistence(timeout: 18))
+            shot("usage")
+            return
+        }
         shot("board")
         control("openSession").tap()
         _ = control("workspace")

@@ -70,27 +70,27 @@ struct ConnectionView: View {
             } else {
                 Form {
                     Section {
-                        HStack(spacing: 16) {
-                            Image("AsterMark").resizable().frame(width: 56, height: 56)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Aster").font(.title.bold())
-                                Text("连接远程工作区").font(.subheadline).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 22) {
+                            HStack(spacing: 16) {
+                                Image("AsterMark").renderingMode(.original).resizable().frame(width: 56, height: 56)
+                                    .accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Aster").font(.title.bold())
+                                    Text("连接远程工作区").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
+                            Picker("连接方式", selection: $pairing) {
+                                Text("令牌登录").tag(false)
+                                Text("邀请配对").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            .onChange(of: pairing) { _, _ in
+                                link = ""
+                                token = ""
+                                error = ""
                             }
                         }
-                        .listRowInsets(EdgeInsets())
-                        .listRowSeparator(.hidden)
-                        Picker("连接方式", selection: $pairing) {
-                            Text("令牌登录").tag(false)
-                            Text("邀请配对").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        .listRowInsets(EdgeInsets(top: 16, leading: 0, bottom: 0, trailing: 0))
-                        .onChange(of: pairing) { _, _ in
-                            link = ""
-                            token = ""
-                            error = ""
-                        }
+                        .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 6, trailing: 8))
                     }.listRowBackground(Color.clear)
                     if !error.isEmpty { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red) }
                     if !fingerprint.isEmpty {

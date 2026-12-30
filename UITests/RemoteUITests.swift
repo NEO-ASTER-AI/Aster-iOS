@@ -112,6 +112,28 @@ final class RemoteUITests: XCTestCase {
             _ = control("receipt.injected")
             XCTAssertTrue(app.staticTexts["已完成"].firstMatch.waitForExistence(timeout: 18))
             shot("steering")
+            app.navigationBars.buttons.firstMatch.tap()
+            let writer = app.buttons["createAgent.writer"].firstMatch
+            for _ in 0..<3 {
+                if writer.exists && writer.isHittable { break }
+                app.swipeUp()
+            }
+            control("createAgent.writer").tap()
+            fill("sessionTitle", "Questions")
+            control("saveSession").tap()
+            fill("prompt", "mobile")
+            control("send").tap()
+            control("reviewQuestion").tap()
+            XCTAssertFalse(control("sendAnswer").isEnabled)
+            control("answer.scope.both").tap()
+            fill("answer.title", "notes")
+            control("backToThread").tap()
+            control("reviewQuestion").tap()
+            XCTAssertTrue(control("sendAnswer").isEnabled)
+            shot("agent-question")
+            control("sendAnswer").tap()
+            _ = control("question.accepted")
+            XCTAssertTrue(app.staticTexts["已完成"].firstMatch.waitForExistence(timeout: 18))
             return
         }
         shot("board")

@@ -15,6 +15,7 @@ struct SteeringReceipt: Decodable, Identifiable {
 struct Turn: Decodable, Identifiable {
     let steerable: Bool?
     let steering: [SteeringReceipt]?
+    let questions: [AgentQuestion]?
     let id: String
     let state: String
     let prompt: String

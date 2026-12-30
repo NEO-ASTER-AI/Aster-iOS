@@ -35,14 +35,14 @@ struct WorkspaceNotice: Decodable, Identifiable, Hashable {
     let version: Int?
     var id: Int64 { seq }
     var label: String {
-        ["PermissionRequested": "请求审批", "WorkflowQuestion": "等待回答",
+        ["PermissionRequested": "请求审批", "WorkflowQuestion": "等待回答", "AgentQuestion": "Agent 提问",
          "TaskFailed": "执行失败", "WorkflowFailed": "工作流失败", "TaskInterrupted": "任务中断",
          "FileWriteFailed": "写入失败", "TaskCompleted": "任务完成", "FileWriteCompleted": "文件已更新",
          "WorkflowCompleted": "工作流完成", "ArtifactCommented": "产物有新评论"][kind] ?? "会话动态"
     }
     var category: Int {
         switch kind {
-        case "WorkflowQuestion", "PermissionRequested": return 2
+        case "AgentQuestion", "WorkflowQuestion", "PermissionRequested": return 2
         case "TaskFailed", "TaskInterrupted", "WorkflowFailed", "FileWriteFailed": return 3
         default: return 0
         }
@@ -57,7 +57,7 @@ struct WorkspaceNotice: Decodable, Identifiable, Hashable {
     var icon: String {
         switch kind {
         case "PermissionRequested": return "lock.shield"
-        case "WorkflowQuestion": return "questionmark.bubble"
+        case "AgentQuestion", "WorkflowQuestion": return "questionmark.bubble"
         case "ArtifactCommented": return "text.bubble"
         default: return category == 3 ? "exclamationmark.triangle" : "checkmark.circle"
         }

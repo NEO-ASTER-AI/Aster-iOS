@@ -306,6 +306,11 @@ struct ThreadView: View {
                     Spacer()
                     StatusBadge(state: item.state)
                 }
+                ForEach((item.questions ?? []).filter { $0.state != "pending" }) { question in
+                    Label(question.receipt + "  ·  " + question.form.message, systemImage: "questionmark.bubble")
+                        .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                        .accessibilityIdentifier("question." + question.state)
+                }
                 if !item.output.isEmpty { Answer(source: item.output) }
                 if let message = item.error { Feedback(message: message) }
                 if role != "viewer", ["running","queued"].contains(item.state) {
@@ -351,6 +356,13 @@ struct ThreadView: View {
                 NavigationLink {
                     Workspace(host: host, session: session.id, role: role, access: access, draft: $draft)
                 } label: { Label("工作区", systemImage: "folder") }.accessibilityIdentifier("workspace")
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !session.archived, role != "viewer",
+                   let live = turns.first(where: { $0.state == "running" }),
+                   let q = live.questions?.first(where: { $0.state == "pending" }) {
+                    QuestionBanner(host: host, session: session.id, turn: live.id, request: q, offline: offline).id(q.id)
+                }
             }
             .safeAreaInset(edge: .bottom) {
                 VStack {

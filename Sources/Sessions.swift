@@ -17,14 +17,14 @@ struct SessionCard: Identifiable, Decodable {
     var badge: String { pending > 0 ? "pending" : needsAction ? "question" : paused ? "paused" : state }
 }
 
-private struct SessionAction: Identifiable {
+struct SessionAction: Identifiable {
     let id = UUID()
     let title: String
     let method: String
     let parent: Session?
 }
 
-private struct SessionForm: View {
+struct SessionForm: View {
     let host: RemoteHost
     let action: SessionAction
     let agents: [String]
@@ -183,12 +183,19 @@ struct SessionsView: View {
                 }.frame(maxWidth: .infinity, minHeight: 46)
             }.accessibilityIdentifier("inbox")
             NavigationLink {
+                AgentDirectory(host: host)
+            } label: {
+                Label("Agent", systemImage: "cpu")
+                    .frame(maxWidth: .infinity, minHeight: 46)
+            }.accessibilityIdentifier("agents").accessibilityLabel("Agent 管理")
+            NavigationLink {
                 UsageView(host: host, sessions: cards.map(\.session))
             } label: {
-                Label("模型用量", systemImage: "chart.bar")
+                Label("用量", systemImage: "chart.bar")
                     .frame(maxWidth: .infinity, minHeight: 46)
             }.accessibilityIdentifier("usage")
-        }.font(.subheadline.weight(.semibold)).buttonStyle(.bordered).disabled(info == nil)
+        }.font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.72)
+            .buttonStyle(.bordered).disabled(info == nil)
     }
     @ViewBuilder private func menu(_ item: SessionCard) -> some View {
         let s = item.session

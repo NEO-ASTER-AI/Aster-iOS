@@ -33,6 +33,7 @@ struct Access: Decodable {
 }
 struct HostStatus: Decodable {
     let agents: [String]
+    let agent_details: [AgentProfile]?
     let role: String
     let cursor: Int64
     let access: [String: Access]

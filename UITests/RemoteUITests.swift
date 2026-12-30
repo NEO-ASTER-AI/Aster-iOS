@@ -85,6 +85,13 @@ final class RemoteUITests: XCTestCase {
             control("usage").tap()
             XCTAssertTrue(app.staticTexts["每日用量"].waitForExistence(timeout: 18))
             shot("usage")
+            app.navigationBars.buttons.firstMatch.tap()
+            control("agents").tap()
+            control("drain.local").tap()
+            _ = control("resume.local")
+            shot("agents")
+            control("resume.local").tap()
+            _ = control("drain.local")
             return
         }
         shot("board")

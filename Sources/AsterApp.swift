@@ -68,7 +68,7 @@ struct ConnectionView: View {
         } catch {
             if host == nil {
                 pairing = true
-                error = "扫码邀请无效，请检查链接"
+                self.error = "扫码邀请无效，请检查链接"
             }
         }
     }

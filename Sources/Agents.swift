@@ -216,7 +216,7 @@ struct AgentDirectory: View {
                 HStack {
                     Button { creating = profile } label: {
                         Label("新建会话", systemImage: "plus").frame(maxWidth: .infinity, minHeight: 28)
-                    }
+                    }.accessibilityIdentifier("createAgent." + profile.name)
                     if canManage, let live = profile.runtime { controls(profile, live) }
                 }.buttonStyle(.bordered).font(.subheadline.weight(.medium))
                     .lineLimit(1).minimumScaleFactor(0.72)

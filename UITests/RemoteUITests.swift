@@ -92,6 +92,19 @@ final class RemoteUITests: XCTestCase {
             shot("agents")
             control("resume.local").tap()
             _ = control("drain.local")
+            let create = app.buttons["createAgent.steering"]
+            if !create.exists || !create.isHittable { app.swipeUp() }
+            control("createAgent.steering").tap()
+            fill("sessionTitle", "Steering")
+            control("saveSession").tap()
+            fill("prompt", "one")
+            control("send").tap()
+            _ = control("steer")
+            fill("prompt", "ReviewTests")
+            control("steer").tap()
+            _ = control("receipt.injected")
+            XCTAssertTrue(app.staticTexts["已完成"].firstMatch.waitForExistence(timeout: 18))
+            shot("steering")
             return
         }
         shot("board")

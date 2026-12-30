@@ -105,6 +105,7 @@ private struct Composer: View {
     let host: RemoteHost
     let session: String
     let role: String
+    let live: Turn?
     @Binding var draft: TurnDraft
     @Binding var error: String
     @State private var photo: PhotosPickerItem?
@@ -114,14 +115,22 @@ private struct Composer: View {
     @State private var sending = false
     @FocusState private var focus: Bool
 
-    private func send() async {
+    private func send(steering task: String? = nil) async {
         guard !sending else { return }
         let packet = draft
         focus = false
         sending = true
         defer { sending = false }
         do {
-            try await packet.send(host, session: session)
+            if let task {
+                guard !packet.hasMaterial, packet.text.utf8.count <= 16384 else {
+                    throw RemoteError("补充指令只接受 16 KiB 以内的文字。")
+                }
+                _ = try await host.send("steer", ["session": session, "task": task,
+                                                  "id": packet.key.uuidString.lowercased(), "text": packet.text])
+            } else {
+                try await packet.send(host, session: session)
+            }
             if packet.key == draft.key { draft = TurnDraft() }
             error = ""
         } catch { self.error = error.localizedDescription }
@@ -138,14 +147,25 @@ private struct Composer: View {
             Spacer()
             Button { Task { await send() } } label: {
                 if sending { ProgressView() }
+                else if live != nil { Text("排队").font(.headline) }
                 else { Image(systemName: "arrow.up.circle.fill").font(.system(size: 35, weight: .medium)) }
             }
             .disabled(sending || draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel("发送").accessibilityIdentifier("send")
+            .accessibilityLabel(live == nil ? "发送" : "排队").accessibilityIdentifier("send")
         }.labelStyle(.iconOnly).font(.title3)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let live, live.steerable == true, live.approval == nil, !draft.hasMaterial {
+                HStack {
+                    Label("执行中", systemImage: "waveform").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("补充本轮") { Task { await send(steering: live.id) } }
+                        .buttonStyle(.bordered).tint(Color.aster)
+                        .disabled(sending || draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("steer")
+                }.font(.subheadline.weight(.medium))
+            }
             if draft.hasMaterial {
                 Button {
                     preview = true
@@ -276,6 +296,9 @@ struct ThreadView: View {
                     }
                 }
             }.panel(Color.aster.opacity(0.09)).padding(.leading, 18)
+            ForEach(item.steering ?? []) { receipt in
+                SteeringReceiptView(receipt: receipt).padding(.leading, 18)
+            }
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Image("AsterMark").resizable().frame(width: 26, height: 26)
@@ -334,7 +357,8 @@ struct ThreadView: View {
                     if offline { Text("连接中断，正在重试…").foregroundStyle(.orange) }
                     Feedback(message: error)
                     if !session.archived && role != "viewer" {
-                        Composer(host: host, session: session.id, role: role, draft: $draft, error: $error)
+                        Composer(host: host, session: session.id, role: role,
+                                 live: turns.first { $0.state == "running" }, draft: $draft, error: $error)
                     }
                 }.padding(.horizontal).padding(.bottom, 6).background(.regularMaterial)
             }

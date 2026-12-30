@@ -30,7 +30,7 @@ if manifest.exists():
     for case in json.loads(manifest.read_text()):
         for item in case.get("attachments", []):
             name = item.get("suggestedHumanReadableName","")
-            for label in ("board","library","thread","approval","terminal","opened","inbox","question","usage","agents","failure","activity-failure"):
+            for label in ("board","library","thread","approval","terminal","opened","inbox","question","usage","agents","steering","failure","activity-failure"):
                 if name.startswith("aster-"+label):
                     file = root / item["exportedFileName"]
                     if file.is_file() and file.read_bytes().startswith(b"\x89PNG"):

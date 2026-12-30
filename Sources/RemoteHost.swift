@@ -8,7 +8,13 @@ struct Session: Codable, Identifiable, Hashable {
     let archived: Bool
 }
 
+struct SteeringReceipt: Decodable, Identifiable {
+    let id, text, state: String
+}
+
 struct Turn: Decodable, Identifiable {
+    let steerable: Bool?
+    let steering: [SteeringReceipt]?
     let id: String
     let state: String
     let prompt: String

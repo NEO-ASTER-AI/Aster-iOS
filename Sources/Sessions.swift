@@ -56,7 +56,7 @@ struct SessionForm: View {
         NavigationStack {
             Form {
                 Feedback(message: error)
-                TextField("会话标题", text: $title)
+                TextField("会话标题", text: $title).accessibilityIdentifier("sessionTitle")
                 if branch || action.method == "create" {
                     Picker("Agent", selection: $agent) {
                         ForEach(agents, id: \.self) { Text($0) }
@@ -80,7 +80,7 @@ struct SessionForm: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("确定") { Task { await apply() } }
+                    Button("确定") { Task { await apply() } }.accessibilityIdentifier("saveSession")
                         .disabled(working || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                                   (action.method == "subagent" && prompt.isEmpty) || agent.isEmpty)
                 }

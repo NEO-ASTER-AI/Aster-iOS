@@ -14,7 +14,7 @@ import tempfile
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-IOS = ROOT / "apps/ios"
+IOS = ROOT
 BUNDLE = "io.github.neoasterai.aster"
 
 

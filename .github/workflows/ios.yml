@@ -28,7 +28,7 @@ jobs:
     runs-on: macos-15
     defaults:
       run:
-        working-directory: apps/ios
+        working-directory: .
     steps:
       - uses: actions/checkout@v4
       - name: Verify XcodeGen 2.49.1
@@ -46,9 +46,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ios-simulator
-          path: apps/ios/build/Build/Products/*-iphonesimulator/Aster.app
+          path: build/Build/Products/*-iphonesimulator/Aster.app
       - name: Compile and inspect the iPhoneOS ARM64 release archive
-        run: python3 ../../scripts/ios_archive.py --unsigned-check
+        run: python3 scripts/ios_archive.py --unsigned-check
         timeout-minutes: 14
       - name: Check iOS metadata and provisioning policy
         working-directory: .
@@ -67,4 +67,4 @@ jobs:
         if: always()
         with:
           name: ios-screens
-          path: apps/ios/*.png
+          path: '*.png'

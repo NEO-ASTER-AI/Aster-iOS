@@ -16,7 +16,7 @@
 
 使用 JDK 21、Gradle 9.2.1 和项目所需的 Android 构建工具。测试运行 `python3 scripts/sign_android.py --self-test`。命令生成两天有效的临时测试密钥，在单独的输出目录运行 Release 构建，验证签名后连同临时文件清除。不会复用生产签名参数。
 
-发布机从密钥管理系统向短期构建进程提供 `ASTER_KEYSTORE`、`ASTER_KEY_ALIAS`、`ASTER_STORE_PASSWORD` 和 `ASTER_KEY_PASSWORD`。从独立的组织记录取上传证书 SHA-256，用下面的命令构建。结果在 `apps/android/build/outputs` 的 release 目录。最终以脚本成功退出为准，失败后勿分发构建目录中的文件。
+发布机从密钥管理系统向短期构建进程提供 `ASTER_KEYSTORE`、`ASTER_KEY_ALIAS`、`ASTER_STORE_PASSWORD` 和 `ASTER_KEY_PASSWORD`。从独立的组织记录取上传证书 SHA-256，用下面的命令构建。结果在 `build/outputs` 的 release 目录。最终以脚本成功退出为准，失败后勿分发构建目录中的文件。
 
 ```sh
 python3 scripts/sign_android.py --certificate-sha256 "$UPLOAD_CERT_SHA256"

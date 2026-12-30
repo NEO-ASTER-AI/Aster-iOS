@@ -266,7 +266,7 @@ def run(folder, mode):
                 del environment["ASTER_TEST_TOKEN"]
                 print("::add-mask::" + test.proof, flush=True)
                 try:
-                    subprocess.run(["bash", "integration.sh"], cwd=ROOT / "apps/ios", check=True, env=environment)
+                    subprocess.run(["bash", "integration.sh"], cwd=ROOT, check=True, env=environment)
                     assert len(test.devices) == 1, "expected Keychain reconnect"
                     notices = request("/v1/call", dict(method="inbox"), test.devices[0]["token"])
                 finally:
@@ -303,9 +303,9 @@ def run(folder, mode):
                 assert call("board")[0]["session"]["id"] == session
                 call("workflow", action=dict(op="answer", run=run_id, node="scope", text="core"))
                 assert call("workspace", session=session, action=dict(op="read", path="README.md")) == "Draft"
-                project = (ROOT / "apps/ios/project.yml").read_text()
+                project = (ROOT / "project.yml").read_text()
                 assert "CFBundleURLSchemes: [aster]" in project
-                assert ".onOpenURL(perform: receive)" in (ROOT / "apps/ios/Sources/AsterApp.swift").read_text()
+                assert ".onOpenURL(perform: receive)" in (ROOT / "Sources/AsterApp.swift").read_text()
                 revoke(controller, device_id)
                 print("PASS: TLS fixture, Server, scoped memory and isolated iOS configuration")
                 return

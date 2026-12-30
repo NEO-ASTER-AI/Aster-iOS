@@ -8,3 +8,6 @@
 __pycache__/
 
 /.aster-core/
+*.xcodeproj/
+build/
+UITests/LocalFixture.plist

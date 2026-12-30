@@ -60,7 +60,14 @@ final class RemoteUITests: XCTestCase {
                                      URLQueryItem(name: "host", value: url)]
             // System Camera or another scanner opens the same deep link. It only
             // fills the form; the user still confirms the host before enrollment.
-            XCUIDevice.shared.system.open(components.url!)
+            let opened = XCUIDevice.shared.system.open(components.url!)
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            for label in ["Open", "打开"] {
+                let button = springboard.buttons[label].firstMatch
+                if button.waitForExistence(timeout: 2) { button.tap(); break }
+            }
+            app.activate()
+            XCTAssertTrue(opened)
             _ = control("inviteLink")
             XCTAssertFalse(app.alerts.firstMatch.exists)
             fill("deviceName", "Simulator")

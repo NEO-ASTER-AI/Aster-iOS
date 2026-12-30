@@ -54,4 +54,5 @@ PY
 xcodegen generate
 xcodebuild test -project Aster.xcodeproj -scheme Aster -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -only-testing:AsterUITests -derivedDataPath build \
-  -resultBundlePath "$out" -quiet
+  -defaultTestExecutionTimeAllowance 180 -maximumTestExecutionTimeAllowance 300 \
+  -resultBundlePath "$out"

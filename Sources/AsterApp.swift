@@ -119,9 +119,7 @@ struct ConnectionView: View {
                                 } catch { self.error = "请检查邀请链接" }
                             }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || link.isEmpty)
                         } else {
-                            Label {
-                                SecureField("访问令牌", text: $token).accessibilityIdentifier("bearer")
-                            } icon: { Image(systemName: "key").foregroundStyle(.tint) }
+                            AccessTokenField(token: $token).id(address)
                             Button { login(address, savedKey: false) } label: {
                                 Text("连接工作区").frame(maxWidth: .infinity)
                             }

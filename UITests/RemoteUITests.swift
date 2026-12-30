@@ -46,11 +46,6 @@ final class RemoteUITests: XCTestCase {
         // fixture for a fresh single-use ticket.
         let paired = app.buttons["pairedHost"].firstMatch
         if !paired.waitForExistence(timeout: 5) {
-            let pairing = app.buttons["邀请配对"].firstMatch
-            XCTAssertTrue(pairing.waitForExistence(timeout: 18))
-            pairing.tap()
-            app.buttons["手动填写"].firstMatch.tap()
-            fill("origin", url)
             struct Ticket: Decodable { let id, code: String }
             var invitation = URLRequest(url: try XCTUnwrap(URL(string: url + "/fixture/invitation")))
             invitation.setValue("Bearer " + proof, forHTTPHeaderField: "Authorization")
@@ -59,8 +54,15 @@ final class RemoteUITests: XCTestCase {
                 throw URLError(.badServerResponse)
             }
             let ticket = try JSONDecoder().decode(Ticket.self, from: data)
-            fill("inviteID", ticket.id)
-            fill("inviteCode", ticket.code)
+            var components = URLComponents(string: "aster://pair")!
+            components.queryItems = [URLQueryItem(name: "id", value: ticket.id),
+                                     URLQueryItem(name: "code", value: ticket.code),
+                                     URLQueryItem(name: "host", value: url)]
+            // System Camera or another scanner opens the same deep link. It only
+            // fills the form; the user still confirms the host before enrollment.
+            XCUIDevice.shared.system.open(components.url!)
+            _ = control("inviteLink")
+            XCTAssertFalse(app.alerts.firstMatch.exists)
             fill("deviceName", "Simulator")
             control("requestPairing").tap()
             let confirm = app.alerts.buttons["提交"].firstMatch

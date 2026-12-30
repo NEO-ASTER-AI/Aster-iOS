@@ -49,6 +49,29 @@ struct ConnectionView: View {
             } catch { self.error = error.localizedDescription }
         }
     }
+    private func receive(_ url: URL) {
+        guard !submitting else {
+            error = "请等待当前配对完成"
+            return
+        }
+        do {
+            let invite = try Pairing(link: url.absoluteString, fallback: address)
+            host = nil
+            pairing = true
+            manualPair = false
+            link = url.absoluteString
+            address = invite.origin
+            invitation = nil
+            confirm = false
+            fingerprint = ""
+            error = ""
+        } catch {
+            if host == nil {
+                pairing = true
+                error = "扫码邀请无效，请检查链接"
+            }
+        }
+    }
     private func pair() {
         guard let invite = invitation, !submitting else { return }
         submitting = true
@@ -90,6 +113,7 @@ struct ConnectionView: View {
                 .privacySensitive().accessibilityIdentifier("inviteCode")
         } else {
             SecureField("粘贴 aster://pair 邀请", text: $link)
+                .accessibilityIdentifier("inviteLink")
         }
         TextField("设备名称", text: $name)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -225,5 +249,6 @@ struct ConnectionView: View {
                 }
             }
         }
+        .onOpenURL(perform: receive)
     }
 }

@@ -50,6 +50,9 @@ jobs:
       - name: Compile and inspect the iPhoneOS ARM64 release archive
         run: python3 ../../scripts/ios_archive.py --unsigned-check
         timeout-minutes: 14
+      - name: Check iOS metadata and provisioning policy
+        working-directory: .
+        run: python3 tests/package_config.py
       - uses: actions/download-artifact@v4
         with:
           name: ios-fixture-macos

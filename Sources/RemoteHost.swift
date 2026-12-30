@@ -16,6 +16,7 @@ struct Turn: Decodable, Identifiable {
     let steerable: Bool?
     let steering: [SteeringReceipt]?
     let questions: [AgentQuestion]?
+    let progress: TurnProgress?
     let id: String
     let state: String
     let prompt: String

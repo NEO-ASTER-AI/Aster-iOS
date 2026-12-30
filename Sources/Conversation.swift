@@ -304,7 +304,10 @@ struct ThreadView: View {
                     Image("AsterMark").resizable().frame(width: 26, height: 26)
                     Text(session.agent).font(.headline)
                     Spacer()
-                    StatusBadge(state: item.state)
+                    StatusBadge(state: item.visibleState)
+                }
+                if let data = item.progress, !data.plan.isEmpty || !data.tools.isEmpty {
+                    TurnProgressView(data: data)
                 }
                 ForEach((item.questions ?? []).filter { $0.state != "pending" }) { question in
                     Label(question.receipt + "  ·  " + question.form.message, systemImage: "questionmark.bubble")

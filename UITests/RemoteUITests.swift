@@ -123,6 +123,13 @@ final class RemoteUITests: XCTestCase {
             control("saveSession").tap()
             fill("prompt", "mobile")
             control("send").tap()
+            _ = control("reviewQuestion")
+            let progress = control("progress.toggle")
+            XCTAssertTrue((progress.value as? String)?.contains("1 / 4") == true)
+            progress.tap()
+            _ = control("progress.plan")
+            shot("progress-plan")
+            progress.tap()
             control("reviewQuestion").tap()
             XCTAssertFalse(control("sendAnswer").isEnabled)
             control("answer.scope.both").tap()
@@ -134,6 +141,8 @@ final class RemoteUITests: XCTestCase {
             control("sendAnswer").tap()
             _ = control("question.accepted")
             XCTAssertTrue(app.staticTexts["已完成"].firstMatch.waitForExistence(timeout: 18))
+            XCTAssertTrue((control("progress.toggle").value as? String)?.contains("4 / 4") == true)
+            shot("progress-done")
             return
         }
         shot("board")

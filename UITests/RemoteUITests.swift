@@ -16,12 +16,37 @@ final class RemoteUITests: XCTestCase {
             throw XCTSkip("This suite needs a temporary loopback host from tests/mobile_fixture.py")
         }
         let app = XCUIApplication()
+        if app.state != .notRunning { app.terminate() }
+        let monitor = addUIInterruptionMonitor(withDescription: "Decline password storage for the temporary device") { popup in
+            let decline = popup.buttons["Not Now"].firstMatch
+            guard popup.staticTexts["Save Password?"].exists || popup.label.contains("Save Password") else { return false }
+            guard decline.isHittable else { return false }
+            decline.tap()
+            return true
+        }
+        defer {
+            removeUIInterruptionMonitor(monitor)
+            app.terminate()
+        }
         app.launch()
+        func declinePasswordSave() {
+            // iOS can present the system sheet after the app already navigated.
+            // It may live in SpringBoard or in the app's remote view hierarchy.
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            for ui in [springboard, app] {
+                let decline = ui.buttons["Not Now"].firstMatch
+                if decline.waitForExistence(timeout: 3), decline.isHittable,
+                   ui.staticTexts["Save Password?"].exists || ui.buttons["Save"].exists {
+                    decline.tap()
+                    break
+                }
+            }
+        }
         var signedIn = false
         func control(_ id: String) -> XCUIElement {
             let element = app.descendants(matching: .any).matching(identifier: id).firstMatch
             if !element.waitForExistence(timeout: 18) {
-                if signedIn { shot("failure") }
+                if signedIn { shot(activity ? "activity-failure" : "failure") }
                 XCTFail("Expected \(id)")
             }
             return element
@@ -41,10 +66,12 @@ final class RemoteUITests: XCTestCase {
         fill("origin", url)
         fill("bearer", credential)
         control("connect").tap()
+        declinePasswordSave()
         _ = control("openSession")
         signedIn = true
         if activity {
             control("inbox").tap()
+            declinePasswordSave()
             _ = control("notice.WorkflowQuestion")
             shot("inbox")
             control("notice.WorkflowQuestion").tap()
@@ -63,6 +90,7 @@ final class RemoteUITests: XCTestCase {
         shot("board")
         control("openSession").tap()
         _ = control("workspace")
+        declinePasswordSave()
         shot("opened")
         control("library").tap()
         _ = control("attachNote")

@@ -1,0 +1,67 @@
+name: iOS
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NEO-ASTER-AI/Aster
+          path: .aster-core
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .aster-core
+      - run: cargo build --manifest-path .aster-core/Cargo.toml --locked -p aster-server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-fixture-macos
+          path: .aster-core/target/debug/aster-server
+          retention-days: 1
+  ios:
+    needs: fixture
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify XcodeGen 2.49.1
+        timeout-minutes: 4
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --location --silent --show-error --retry 4 --max-time 60 \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip --output xcodegen.zip
+          echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          test -x xcodegen/bin/xcodegen && test -d xcodegen/share/xcodegen/SettingPresets
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - run: xcodegen generate
+      - run: xcodebuild -project Aster.xcodeproj -scheme Aster -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator
+          path: apps/ios/build/Build/Products/*-iphonesimulator/Aster.app
+      - name: Compile and inspect the iPhoneOS ARM64 release archive
+        run: python3 ../../scripts/ios_archive.py --unsigned-check
+        timeout-minutes: 14
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-fixture-macos
+          path: target/debug
+      - run: chmod +x target/debug/aster-server
+        working-directory: .
+      - name: Test deep links, appearances and a live HTTPS workspace
+        working-directory: .
+        run: python3 tests/mobile_fixture.py ios
+        timeout-minutes: 60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screens
+          path: apps/ios/*.png

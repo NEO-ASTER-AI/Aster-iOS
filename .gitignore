@@ -1,0 +1,10 @@
+**/target/
+/data/
+/dist/
+.env
+*.sqlite*
+*.pem
+*.key
+__pycache__/
+
+/.aster-core/

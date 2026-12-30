@@ -52,7 +52,13 @@ with open("UITests/LocalFixture.plist", "xb") as dest:
                    "proof": os.environ["ASTER_PAIR_PROOF"]}, dest)
 PY
 xcodegen generate
+xcode_timeouts=()
+if xcodebuild -help 2>&1 | grep -q -- '-default-test-execution-time-allowance'; then
+  xcode_timeouts=(-test-timeouts-enabled YES -default-test-execution-time-allowance 180
+    -maximum-test-execution-time-allowance 300)
+elif xcodebuild -help 2>&1 | grep -q -- '-defaultTestExecutionTimeAllowance'; then
+  xcode_timeouts=(-defaultTestExecutionTimeAllowance 180 -maximumTestExecutionTimeAllowance 300)
+fi
 xcodebuild test -project Aster.xcodeproj -scheme Aster -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -only-testing:AsterUITests -derivedDataPath build \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-  -maximum-test-execution-time-allowance 300 -resultBundlePath "$out"
+  "${xcode_timeouts[@]}" -resultBundlePath "$out"

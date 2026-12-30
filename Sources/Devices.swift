@@ -6,19 +6,30 @@ struct Pairing {
     let id: String
     let code: String
 
+    init(origin: String, id: String, code: String) throws {
+        let address = origin.trimmingCharacters(in: .whitespacesAndNewlines)
+        let identifier = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let url = URLComponents(string: address), url.scheme == "https",
+              let hostname = url.host, !hostname.isEmpty, url.user == nil, url.password == nil,
+              url.fragment == nil, url.query == nil, ["", "/"].contains(url.path),
+              url.port.map({ (1...65535).contains($0) }) ?? true,
+              UUID(uuidString: identifier)?.uuidString.lowercased() == identifier,
+              code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) })
+        else { throw URLError(.badURL) }
+        self.origin = address
+        self.id = identifier
+        self.code = code
+    }
+
     init(link: String, fallback: String) throws {
         guard let url = URLComponents(string: link), url.scheme == "aster", url.host == "pair",
               url.path.isEmpty, url.user == nil, url.password == nil, url.fragment == nil, url.port == nil,
               let items = url.queryItems, items.allSatisfy({ ["host", "id", "code"].contains($0.name) }),
               Set(items.map(\.name)).count == items.count,
               let id = items.first(where: { $0.name == "id" })?.value,
-              UUID(uuidString: id)?.uuidString.lowercased() == id,
-              let code = items.first(where: { $0.name == "code" })?.value,
-              code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) })
+              let code = items.first(where: { $0.name == "code" })?.value
         else { throw URLError(.badURL) }
-        origin = items.first(where: { $0.name == "host" })?.value ?? fallback
-        self.id = id
-        self.code = code
+        try self.init(origin: items.first(where: { $0.name == "host" })?.value ?? fallback, id: id, code: code)
     }
 }
 

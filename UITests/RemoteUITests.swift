@@ -1,33 +1,24 @@
 import XCTest
-import UIKit
+import Foundation
 
 final class RemoteUITests: XCTestCase {
     @MainActor
-    func testWorkspace() throws { try exercise(activity: false) }
+    func testWorkspace() async throws { try await exercise(activity: false) }
 
     @MainActor
-    func testWorkspaceActivity() throws { try exercise(activity: true) }
+    func testWorkspaceActivity() async throws { try await exercise(activity: true) }
 
     @MainActor
-    private func exercise(activity: Bool) throws {
+    private func exercise(activity: Bool) async throws {
         continueAfterFailure = false
         guard let file = Bundle(for: type(of: self)).url(forResource: "LocalFixture", withExtension: "plist"),
               let config = NSDictionary(contentsOf: file) as? [String: String],
-              let url = config["origin"], let credential = config["credential"] else {
+              let url = config["origin"], let proof = config["proof"] else {
             throw XCTSkip("This suite needs a temporary loopback host from tests/mobile_fixture.py")
         }
         let app = XCUIApplication()
         if app.state != .notRunning { app.terminate() }
-        // This is an expiring credential for the isolated simulator only.
-        // Keep it off external clipboards and away from Password AutoFill.
-        let pasteboard = UIPasteboard.general
-        pasteboard.setItems([["public.utf8-plain-text": credential]], options: [
-            .localOnly: true, .expirationDate: Date().addingTimeInterval(600)
-        ])
-        defer {
-            pasteboard.items = []
-            app.terminate()
-        }
+        defer { app.terminate() }
         app.launch()
         var signedIn = false
         func control(_ id: String) -> XCUIElement {
@@ -50,20 +41,44 @@ final class RemoteUITests: XCTestCase {
             add(image)
         }
 
-        fill("origin", url)
-        let paste = app.descendants(matching: .any).matching(identifier: "pasteBearer").firstMatch
-        let pasteButton = paste.waitForExistence(timeout: 4) ? paste : app.buttons["Paste"].firstMatch
-        XCTAssertTrue(pasteButton.waitForExistence(timeout: 10))
-        pasteButton.tap()
-        let connect = control("connect")
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == YES"), object: connect)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed)
-        pasteboard.items = []
-        connect.tap()
+        // Exercise normal device registration, then reuse its Keychain entry
+        // on the next app launch. Only this test bundle can ask the loopback
+        // fixture for a fresh single-use ticket.
+        let paired = app.buttons["pairedHost"].firstMatch
+        if !paired.waitForExistence(timeout: 5) {
+            let pairing = app.buttons["邀请配对"].firstMatch
+            XCTAssertTrue(pairing.waitForExistence(timeout: 18))
+            pairing.tap()
+            app.buttons["手动填写"].firstMatch.tap()
+            fill("origin", url)
+            struct Ticket: Decodable { let id, code: String }
+            var invitation = URLRequest(url: try XCTUnwrap(URL(string: url + "/fixture/invitation")))
+            invitation.setValue("Bearer " + proof, forHTTPHeaderField: "Authorization")
+            let (data, response) = try await URLSession.shared.data(for: invitation)
+            guard let reply = response as? HTTPURLResponse, reply.statusCode == 200 else {
+                throw URLError(.badServerResponse)
+            }
+            let ticket = try JSONDecoder().decode(Ticket.self, from: data)
+            fill("inviteID", ticket.id)
+            fill("inviteCode", ticket.code)
+            fill("deviceName", "Simulator")
+            control("requestPairing").tap()
+            let confirm = app.alerts.buttons["提交"].firstMatch
+            XCTAssertTrue(confirm.waitForExistence(timeout: 15))
+            confirm.tap()
+            XCTAssertTrue(paired.waitForExistence(timeout: 30))
+        }
+        paired.tap()
         _ = control("openSession")
         signedIn = true
         if activity {
-            control("inbox").tap()
+            let inbox = app.buttons["inbox"].firstMatch
+            guard inbox.waitForExistence(timeout: 15), inbox.isHittable else {
+                shot("activity-failure")
+                XCTFail("Inbox control is not visible")
+                return
+            }
+            inbox.tap()
             _ = control("notice.WorkflowQuestion")
             shot("inbox")
             control("notice.WorkflowQuestion").tap()
@@ -132,7 +147,7 @@ final class RemoteUITests: XCTestCase {
         app.buttons["40 × 18"].firstMatch.tap()
         let size = control("terminalSize")
         let resized = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == '40 × 18'"), object: size)
-        XCTAssertEqual(XCTWaiter.wait(for: [resized], timeout: 15), .completed)
+        await fulfillment(of: [resized], timeout: 15)
         shot("terminal")
     }
 }

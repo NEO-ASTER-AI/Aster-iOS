@@ -21,6 +21,10 @@ struct ConnectionView: View {
     @State private var link = ""
     @State private var name = ""
     @State private var pairing = false
+    @State private var manualPair = false
+    @State private var invitationID = ""
+    @State private var code = ""
+    @State private var submitting = false
     @State private var certificates = false
     @State private var invitation: Pairing?
     @State private var confirm = false
@@ -46,21 +50,64 @@ struct ConnectionView: View {
         }
     }
     private func pair() {
-        guard let invite = invitation else { return }
+        guard let invite = invitation, !submitting else { return }
+        submitting = true
+        let deviceName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         Task {
+            defer { submitting = false }
             do {
                 let client = try RemoteHost(address: invite.origin, token: "", ca: nil, device: nil, passphrase: "")
-                let key = try await client.enroll(invite, name: name)
+                let key = try await client.enroll(invite, name: deviceName)
                 try Devices.save(invite.origin, token: key.token)
                 saved = Devices.list()
                 pairing = false
                 fingerprint = key.fingerprint
+                code = ""
+                invitationID = ""
+                name = ""
                 invitation = nil
                 link = ""
                 error = ""
             } catch { self.error = error.localizedDescription }
         }
     }
+    @ViewBuilder private var invitationFields: some View {
+        Picker("邀请格式", selection: $manualPair) {
+            Text("邀请链接").tag(false)
+            Text("手动填写").tag(true)
+        }.pickerStyle(.segmented).onChange(of: manualPair) { _, _ in
+            invitationID = ""
+            code = ""
+            link = ""
+            error = ""
+        }
+        if manualPair {
+            TextField("邀请 ID", text: $invitationID)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .accessibilityIdentifier("inviteID")
+            TextField("六位配对码", text: $code)
+                .textContentType(.oneTimeCode).keyboardType(.numberPad)
+                .privacySensitive().accessibilityIdentifier("inviteCode")
+        } else {
+            SecureField("粘贴 aster://pair 邀请", text: $link)
+        }
+        TextField("设备名称", text: $name)
+            .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .accessibilityIdentifier("deviceName")
+        Button("申请配对") {
+            do {
+                if manualPair {
+                    invitation = try Pairing(origin: address, id: invitationID, code: code)
+                } else {
+                    invitation = try Pairing(link: link, fallback: address)
+                }
+                confirm = true
+            } catch { self.error = "请检查 HTTPS 地址和邀请信息" }
+        }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                   (manualPair ? address.isEmpty || invitationID.isEmpty || code.count != 6 : link.isEmpty))
+            .accessibilityIdentifier("requestPairing")
+    }
+
     var body: some View {
         NavigationStack {
             if let host {
@@ -80,6 +127,9 @@ struct ConnectionView: View {
                             .onChange(of: pairing) { _, _ in
                                 link = ""
                                 token = ""
+                                invitationID = ""
+                                code = ""
+                                invitation = nil
                                 error = ""
                             }
                         }
@@ -95,6 +145,7 @@ struct ConnectionView: View {
                         Section("已配对主机") {
                             ForEach(saved, id: \.self) { origin in
                                 Button { login(origin, savedKey: true) } label: { Label(origin, systemImage: "server.rack") }
+                                    .accessibilityIdentifier("pairedHost")
                                     .swipeActions {
                                         Button("移除本地凭据", role: .destructive) {
                                             Devices.remove(origin)
@@ -106,18 +157,11 @@ struct ConnectionView: View {
                     }
                     Section {
                         Label {
-                            TextField(pairing ? "备用 HTTPS 地址（可选）" : "HTTPS 服务器或中继地址", text: $address)
+                            TextField(pairing && !manualPair ? "备用 HTTPS 地址（可选）" : "HTTPS 服务器或中继地址", text: $address)
                                 .accessibilityIdentifier("origin").keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         } icon: { Image(systemName: "server.rack").foregroundStyle(.tint) }
                         if pairing {
-                            SecureField("粘贴 aster://pair 邀请", text: $link)
-                            TextField("设备名称", text: $name)
-                            Button("申请配对") {
-                                do {
-                                    invitation = try Pairing(link: link, fallback: address)
-                                    confirm = true
-                                } catch { self.error = "请检查邀请链接" }
-                            }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || link.isEmpty)
+                            invitationFields
                         } else {
                             AccessTokenField(token: $token).id(address)
                             Button { login(address, savedKey: false) } label: {
@@ -127,7 +171,9 @@ struct ConnectionView: View {
                             .disabled(address.isEmpty || token.isEmpty).accessibilityIdentifier("connect")
                         }
                     } footer: {
-                        Text(pairing ? "先在桌面生成邀请。只有邀请中缺少主机时才需要填写备用地址。" : "没有访问令牌？可以使用桌面生成的邀请配对。")
+                        Text(!pairing ? "没有访问令牌？可以使用桌面生成的邀请配对。" :
+                            (manualPair ? "填写桌面显示的 HTTPS 地址、邀请 ID 和六位配对码。配对码只可使用一次。" :
+                             "先在桌面生成邀请。只有邀请中缺少主机时才需要填写备用地址。"))
                     }
                     if !pairing {
                         Section {
@@ -152,6 +198,8 @@ struct ConnectionView: View {
                         }
                     }
                 }.navigationBarTitleDisplayMode(.inline).task { saved = Devices.list() }
+                .disabled(submitting)
+                .scrollDismissesKeyboard(.interactively)
                 .onChange(of: address) { _, _ in
                     token = ""
                     ca = nil
@@ -160,7 +208,7 @@ struct ConnectionView: View {
                     error = ""
                 }
                 .alert("确认配对主机", isPresented: $confirm) {
-                    Button("取消", role: .cancel) {}
+                    Button("取消", role: .cancel) { invitation = nil }
                     Button("提交") { pair() }
                 } message: { Text(invitation?.origin ?? "") }
                 .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in

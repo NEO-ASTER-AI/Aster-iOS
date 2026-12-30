@@ -49,7 +49,7 @@ python3 - <<'PY'
 import os, plistlib
 with open("UITests/LocalFixture.plist", "xb") as dest:
     plistlib.dump({"origin": "https://localhost:" + os.environ["ASTER_TEST_PORT"],
-                   "credential": os.environ["ASTER_TEST_TOKEN"]}, dest)
+                   "proof": os.environ["ASTER_PAIR_PROOF"]}, dest)
 PY
 xcodegen generate
 xcodebuild test -project Aster.xcodeproj -scheme Aster -destination "platform=iOS Simulator,id=$device" \

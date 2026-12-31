@@ -6,6 +6,12 @@ struct Session: Codable, Identifiable, Hashable {
     let title: String
     let agent: String
     let archived: Bool
+    let project: String?
+}
+
+struct HostProject: Decodable, Identifiable {
+    let id, title: String
+    let agents: [String]
 }
 
 struct SteeringReceipt: Decodable, Identifiable {
@@ -24,6 +30,7 @@ struct Turn: Decodable, Identifiable {
     let error: String?
     let approval: String?
     let approval_details: String?
+    let decision: Bool?
     let files: [AttachmentInfo]?
     let memories: [NoteRef]?
 }
@@ -45,6 +52,24 @@ struct HostStatus: Decodable {
     let role: String
     let cursor: Int64
     let access: [String: Access]
+    let projects: [HostProject]?
+    let project_access: [String: Access]?
+    let managed_project_access: Bool?
+    let configured_projects: [String]?
+
+    func workspaceAvailable(_ session: Session) -> Bool {
+        guard let id = session.project, !id.isEmpty else { return true }
+        return projects?.contains { $0.id == id && $0.agents.contains(session.agent) } == true
+    }
+
+    func workspaceAccess(_ session: Session) -> Access? {
+        guard workspaceAvailable(session) else { return nil }
+        guard let id = session.project, !id.isEmpty else { return access[session.agent] }
+        if configured_projects?.contains(id) ?? (managed_project_access == true) {
+            return project_access?[id]
+        }
+        return access[session.agent]
+    }
 }
 struct RemoteError: LocalizedError {
     let message: String

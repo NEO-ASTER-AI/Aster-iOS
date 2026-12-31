@@ -28,6 +28,8 @@ struct SessionForm: View {
     let host: RemoteHost
     let action: SessionAction
     let agents: [String]
+    var projects: [HostProject] = []
+    var initialProject = ""
     let saved: (Session) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var agent = ""
@@ -35,13 +37,24 @@ struct SessionForm: View {
     @State private var prompt = ""
     @State private var error = ""
     @State private var working = false
+    @State private var project = ""
     private var branch: Bool { ["side", "handoff", "subagent"].contains(action.method) }
+    private var creating: Bool { action.method == "create" }
+    private var requiresAgent: Bool { branch || creating }
+    private var choices: [HostProject] { projects.filter { p in p.agents.contains { agents.contains($0) } } }
+    private var availableAgents: [String] {
+        guard let id = branch ? action.parent?.project : (project.isEmpty ? nil : project) else {
+            return agents
+        }
+        return projects.first { $0.id == id }?.agents.filter { agents.contains($0) } ?? []
+    }
     private func apply() async {
         working = true
         defer { working = false }
         var args: [String:Any] = ["title": title.trimmingCharacters(in: .whitespacesAndNewlines)]
         if let parent = action.parent { args["session"] = parent.id }
-        if branch || action.method == "create" { args["agent"] = agent }
+        if requiresAgent { args["agent"] = agent }
+        if creating && !project.isEmpty { args["project"] = project }
         if branch {
             args["kind"] = action.method
             if !prompt.isEmpty { args["prompt"] = prompt }
@@ -57,9 +70,15 @@ struct SessionForm: View {
             Form {
                 Feedback(message: error)
                 TextField("会话标题", text: $title).accessibilityIdentifier("sessionTitle")
-                if branch || action.method == "create" {
+                if creating && !choices.isEmpty {
+                    Picker("项目", selection: $project) {
+                        Text("Agent 默认目录").tag("")
+                        ForEach(choices) { Text($0.title).tag($0.id) }
+                    }.accessibilityIdentifier("sessionProject")
+                }
+                if requiresAgent {
                     Picker("Agent", selection: $agent) {
-                        ForEach(agents, id: \.self) { Text($0) }
+                        ForEach(availableAgents, id: \.self) { Text($0) }
                     }
                 }
                 if branch {
@@ -71,10 +90,15 @@ struct SessionForm: View {
                 }
             }
             .onAppear {
-                agent = action.parent?.agent ?? agents.first ?? ""
+                if choices.contains(where: { $0.id == initialProject }) { project = initialProject }
+                let preferred = action.parent?.agent ?? ""
+                agent = availableAgents.contains(preferred) ? preferred : (availableAgents.first ?? "")
                 if let parent = action.parent {
                     title = action.method == "rename" ? parent.title : parent.title + " · " + action.title
                 }
+            }
+            .onChange(of: project) {
+                if !availableAgents.contains(agent) { agent = availableAgents.first ?? "" }
             }
             .navigationTitle(action.title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -82,7 +106,8 @@ struct SessionForm: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("确定") { Task { await apply() } }.accessibilityIdentifier("saveSession")
                         .disabled(working || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                  (action.method == "subagent" && prompt.isEmpty) || agent.isEmpty)
+                                  (action.method == "subagent" && prompt.isEmpty) ||
+                                  (requiresAgent && !availableAgents.contains(agent)))
                 }
             }
         }
@@ -97,6 +122,7 @@ struct SessionsView: View {
     @State private var trash = [Session]()
     @State private var info: HostStatus?
     @State private var filter = ""
+    @State private var project = ""
     @State private var tab = 0
     @State private var action: SessionAction?
     @State private var selected: Session?
@@ -105,13 +131,23 @@ struct SessionsView: View {
     @Environment(\.scenePhase) private var phase
 
     private var role: String { info?.role ?? "viewer" }
-    private var active: [SessionCard] { cards.filter { !$0.session.archived } }
+    private var projects: [HostProject] { info?.projects ?? [] }
+    private var availableAgents: [String] {
+        guard let info else { return [] }
+        guard !project.isEmpty, let selected = projects.first(where: { $0.id == project }) else {
+            return info.agents
+        }
+        return selected.agents.filter { info.agents.contains($0) }
+    }
+    private var active: [SessionCard] { cards.filter { !$0.session.archived && includes($0.session) } }
     private var visible: [SessionCard] {
         cards.filter {
+            includes($0.session) &&
             (tab == 3 ? $0.needsAction : $0.session.archived == (tab == 1)) &&
             matches($0.session.title + " " + $0.session.agent + " " + $0.preview)
         }
     }
+    private func includes(_ session: Session) -> Bool { project.isEmpty || session.project == project }
     private func matches(_ text: String) -> Bool { filter.isEmpty || text.localizedCaseInsensitiveContains(filter) }
 
     private func refresh(_ status: HostStatus) async throws {
@@ -120,6 +156,7 @@ struct SessionsView: View {
         let inbox: [WorkspaceNotice] = try await host.call("inbox")
         try Task.checkCancellation()
         info = status
+        if !projects.contains(where: { $0.id == project }) { project = "" }
         cards = board
         trash = deleted
         unread = inbox.filter { !$0.seen }.count
@@ -148,7 +185,7 @@ struct SessionsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(host.addressLabel).font(.headline).lineLimit(1).truncationMode(.middle)
                     if let info {
-                        Text("\(info.agents.count) 个 Agent  ·  \(roleTitle(role))")
+                        Text("\(availableAgents.count) 个 Agent  ·  \(roleTitle(role))")
                             .font(.caption).foregroundStyle(.white.opacity(0.80))
                     }
                 }
@@ -165,7 +202,7 @@ struct SessionsView: View {
                 HStack {
                     metric(active.count, "活跃会话")
                     metric(active.filter { $0.state == "running" }.count, "执行中", .mint)
-                    metric(cards.filter(\.needsAction).count, "待办会话", Color(red: 1, green: 0.81, blue: 0.50))
+                    metric(active.filter(\.needsAction).count, "待办会话", Color(red: 1, green: 0.81, blue: 0.50))
                 }
             }
         }.foregroundStyle(.white).workspaceBanner()
@@ -203,11 +240,13 @@ struct SessionsView: View {
             Button(item.pinned == true ? "取消置顶" : "置顶会话") {
                 change("pin", ["session": s.id, "pinned": item.pinned != true])
             }
-            Button("打开侧聊") { action = SessionAction(title: "侧聊", method: "side", parent: s) }
             Button("重命名") { action = SessionAction(title: "重命名", method: "rename", parent: s) }
-            Button("复制分支") { action = SessionAction(title: "分支", method: "fork", parent: s) }
-            Button("启动子代理") { action = SessionAction(title: "子代理", method: "subagent", parent: s) }
-            Button("交接给其他 Agent") { action = SessionAction(title: "交接", method: "handoff", parent: s) }
+            if info?.workspaceAvailable(s) == true {
+                Button("打开侧聊") { action = SessionAction(title: "侧聊", method: "side", parent: s) }
+                Button("复制分支") { action = SessionAction(title: "分支", method: "fork", parent: s) }
+                Button("启动子代理") { action = SessionAction(title: "子代理", method: "subagent", parent: s) }
+                Button("交接给其他 Agent") { action = SessionAction(title: "交接", method: "handoff", parent: s) }
+            }
             Button(item.paused ? "恢复队列" : "暂停队列") {
                 change("pause_queue", ["session": s.id, "paused": !item.paused])
             }
@@ -215,14 +254,16 @@ struct SessionsView: View {
         Button(s.archived ? "恢复会话" : "归档会话") {
             change("archive", ["session": s.id, "archived": !s.archived])
         }
-        Button("移入回收站", role: .destructive) { removing = s }
+        if s.archived {
+            Button("移入回收站", role: .destructive) { removing = s }
+        }
     }
 
     private func card(_ item: SessionCard) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
                 NavigationLink {
-                    ThreadView(host: host, session: item.session, role: role, access: info?.access[item.session.agent])
+                    thread(item.session)
                 } label: {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 6) {
@@ -237,6 +278,10 @@ struct SessionsView: View {
                             Text(item.preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                         }
                         HStack(spacing: 9) {
+                            if let id = item.session.project {
+                                Label(projects.first { $0.id == id }?.title ?? id, systemImage: "folder")
+                                    .lineLimit(1)
+                            }
                             Label("\(item.session.agent)  ·  \(item.turns) 轮", systemImage: "terminal")
                                 .lineLimit(1).truncationMode(.middle)
                             if item.queued > 0 { Label("\(item.queued)", systemImage: "clock") }
@@ -268,10 +313,20 @@ struct SessionsView: View {
             }
         }.panel()
     }
+    private func thread(_ session: Session) -> some View {
+        ThreadView(host: host, session: session, role: role, access: info?.workspaceAccess(session))
+    }
     private var contents: some View {
         LazyVStack(spacing: 14) {
             overview
             Feedback(message: error)
+            if !projects.isEmpty {
+                Picker("项目", selection: $project) {
+                    Text("所有项目").tag("")
+                    ForEach(projects) { Text($0.title).tag($0.id) }
+                }.pickerStyle(.menu).frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("projectFilter")
+            }
             Picker("筛选会话", selection: $tab) {
                 Text("会话").tag(0)
                 Text("待办").tag(3)
@@ -279,7 +334,7 @@ struct SessionsView: View {
                 Text("回收站").tag(2)
             }.pickerStyle(.segmented)
             if tab == 2 {
-                let items = trash.filter { matches($0.title) }
+                let items = trash.filter { includes($0) && matches($0.title) }
                 if items.isEmpty { ContentUnavailableView("回收站为空", systemImage: "trash") }
                 ForEach(items) { session in
                     HStack {
@@ -316,13 +371,14 @@ struct SessionsView: View {
                 }
             }
             .sheet(item: $action) { command in
-                SessionForm(host: host, action: command, agents: info?.agents ?? []) { result in
+                SessionForm(host: host, action: command, agents: info?.agents ?? [],
+                            projects: projects, initialProject: project) { result in
                     revision += 1
                     selected = result
                 }
             }
             .navigationDestination(item: $selected) { item in
-                ThreadView(host: host, session: item, role: role, access: info?.access[item.agent])
+                thread(item)
             }
             .alert("将会话移入回收站？", isPresented: Binding(get: { removing != nil },
                   set: { if !$0 { removing = nil } }), presenting: removing) { item in

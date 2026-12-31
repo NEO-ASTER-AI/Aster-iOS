@@ -64,7 +64,7 @@ extension Turn {
     var visibleState: String {
         guard state == "running" else { return state }
         if questions?.contains(where: { $0.state == "pending" }) == true { return "question" }
-        return approval == nil ? state : "approval"
+        return approval == nil || decision != nil ? state : "approval"
     }
 }
 

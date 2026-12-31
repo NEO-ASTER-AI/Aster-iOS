@@ -257,10 +257,10 @@ struct AgentDirectory: View {
         } message: { request in Text(request.profile.name + "\n" + request.detail) }
         .sheet(item: $creating) { profile in
             SessionForm(host: host, action: SessionAction(title: "新建会话", method: "create", parent: nil),
-                        agents: [profile.name]) { item in selected = item; revision += 1 }
+                        agents: [profile.name], projects: info?.projects ?? []) { item in selected = item; revision += 1 }
         }
         .navigationDestination(item: $selected) { item in
-            ThreadView(host: host, session: item, role: role, access: info?.access[item.agent])
+            ThreadView(host: host, session: item, role: role, access: info?.workspaceAccess(item))
         }
     }
 }

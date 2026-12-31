@@ -31,16 +31,22 @@ struct WorkspaceNotice: Decodable, Identifiable, Hashable {
     let seq, created: Int64
     let session, kind, title: String
     let seen: Bool
+    let waiting: Bool?
     let reference: String?
     let version: Int?
+    private static let pendingKinds = ["AgentQuestion", "WorkflowQuestion", "PermissionRequested"]
     var id: Int64 { seq }
+    private var resolved: Bool { waiting == false && WorkspaceNotice.pendingKinds.contains(kind) }
     var label: String {
-        ["PermissionRequested": "请求审批", "WorkflowQuestion": "等待回答", "AgentQuestion": "Agent 提问",
-         "TaskFailed": "执行失败", "WorkflowFailed": "工作流失败", "TaskInterrupted": "任务中断",
-         "FileWriteFailed": "写入失败", "TaskCompleted": "任务完成", "FileWriteCompleted": "文件已更新",
-         "WorkflowCompleted": "工作流完成", "ArtifactCommented": "产物有新评论"][kind] ?? "会话动态"
+        if resolved { return "历史记录" }
+        return ["PermissionRequested": "请求审批", "WorkflowQuestion": "等待回答", "AgentQuestion": "Agent 提问",
+                "TaskFailed": "执行失败", "WorkflowFailed": "工作流失败", "TaskInterrupted": "任务中断",
+                "FileWriteFailed": "写入失败", "TaskCompleted": "任务完成", "FileWriteCompleted": "文件已更新",
+                "WorkflowCompleted": "工作流完成", "ArtifactCommented": "产物有新评论"][kind] ?? "会话动态"
     }
     var category: Int {
+        if waiting == true { return 2 }
+        if resolved { return 0 }
         switch kind {
         case "AgentQuestion", "WorkflowQuestion", "PermissionRequested": return 2
         case "TaskFailed", "TaskInterrupted", "WorkflowFailed", "FileWriteFailed": return 3
@@ -55,6 +61,7 @@ struct WorkspaceNotice: Decodable, Identifiable, Hashable {
         }
     }
     var icon: String {
+        if resolved { return "checkmark.circle" }
         switch kind {
         case "PermissionRequested": return "lock.shield"
         case "AgentQuestion", "WorkflowQuestion": return "questionmark.bubble"
@@ -111,7 +118,7 @@ struct ActivityCenter: View {
         } else if let reference = item.reference, item.kind == "ArtifactCommented" {
             ArtifactDiscussion(host: host, artifactID: reference, version: item.version, role: info?.role ?? "viewer")
         } else if let session = sessions.first(where: { $0.id == item.session }), let info {
-            ThreadView(host: host, session: session, role: info.role, access: info.access[session.agent])
+            ThreadView(host: host, session: session, role: info.role, access: info.workspaceAccess(session))
         } else {
             ContentUnavailableView("会话已移除", systemImage: "bubble.left")
         }

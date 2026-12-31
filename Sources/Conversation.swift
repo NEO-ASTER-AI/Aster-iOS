@@ -326,7 +326,7 @@ struct ThreadView: View {
                     }.buttonStyle(.bordered)
                 }
             }.panel()
-            if let id = item.approval, let detail = item.approval_details { review(id,detail) }
+            if item.decision == nil, let id = item.approval, let detail = item.approval_details { review(id,detail) }
         }
     }
     private var timeline: some View {

@@ -167,7 +167,7 @@ def revoke(controller, device, variable="ASTER_TEST_TOKEN"):
     print("PASS: one-time enrollment, approval, restricted device and revocation", flush=True)
 
 
-def start(folder, controller):
+def start(folder, controller, managed=True):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         address, port = reserve.getsockname()
@@ -177,6 +177,8 @@ def start(folder, controller):
     (folder / "server.toml").write_text(f"""listen="{address}:{port}"
 database="test.sqlite"
 parallel=2
+allow_project_registration=true
+managed_project_access={str(managed).lower()}
 [agents.local]
 program="/bin/cat"
 cwd="{folder}/project"
@@ -234,6 +236,166 @@ def workspace_activity(session):
     raise AssertionError("missing question or usage data")
 
 
+def verify_project_access(controller, root):
+    admin = request("/v1/call", dict(method="status"), controller)
+    assert admin["managed_project_access"] is True
+    assert admin["configured_projects"] == []
+    request("/v1/call", dict(method="register_project", id="fixture", title="Fixture project",
+                             root=str(root), agents=["local"]), controller)
+    shared = root.parent / "shared"
+    shared.mkdir()
+    request("/v1/call", dict(method="register_project", id="shared", title="Shared project",
+                             root=str(shared), agents=["local", "structured"]), controller)
+    status = call("status")
+    assert status["managed_project_access"] is False
+    assert status["configured_projects"] == []
+    assert status["projects"] == [
+        dict(id="fixture", title="Fixture project", agents=["local"]),
+        dict(id="shared", title="Shared project", agents=["local", "structured"]),
+    ]
+    caps = status["project_access"]["fixture"]
+    assert caps["files"] and caps["write_files"] and caps["git"] and caps["git_write"]
+    assert caps["terminal"] and not caps["worktrees"]
+    # The server intersects all project agents when no override is configured;
+    # that computed project_access must not replace the agent's broader access.
+    shared_caps = status["project_access"]["shared"]
+    assert shared_caps["files"] is False and shared_caps["write_files"] is False
+    assert shared_caps["git"] is False and shared_caps["git_write"] is False
+    assert shared_caps["terminal"] is False
+    assert status["access"]["local"]["files"] is True
+    assert status["access"]["local"]["write_files"] is True
+    assert status["access"]["local"]["git_write"] is True
+    assert status["access"]["local"]["terminal"] is True
+    request("/v1/call", dict(method="set_project_access", project="fixture",
+                             access=dict(read_files=True, write_files=False, git_read=True,
+                                         git_write=False, terminal=False)), controller)
+    admin = request("/v1/call", dict(method="status"), controller)
+    assert admin["managed_project_access"] is True
+    assert admin["configured_projects"] == ["fixture"]
+    status = call("status")
+    assert status["managed_project_access"] is False
+    assert status["configured_projects"] == ["fixture"]
+    assert "shared" not in status["configured_projects"]
+    caps = status["project_access"]["fixture"]
+    assert caps["files"] is True and caps["write_files"] is False
+    assert caps["git"] is True and caps["git_write"] is False
+    assert caps["terminal"] is False and caps["worktrees"] is False
+    assert status["access"]["local"]["write_files"] is True
+    assert status["access"]["local"]["terminal"] is True
+
+
+def direct_call(address, token, method, **kwargs):
+    connection = http.client.HTTPConnection(*address, timeout=6)
+    try:
+        connection.request("POST", "/v1/call", json.dumps(dict(method=method, **kwargs)),
+                           {"Content-Type": "application/json", "Authorization": "Bearer " + token})
+        response = connection.getresponse()
+        body = response.read()
+        assert response.status == 200, (method, response.status, body[:200])
+        return json.loads(body)["data"]
+    finally:
+        connection.close()
+
+
+def verify_unmanaged_access(controller):
+    with tempfile.TemporaryDirectory(prefix="aster-unmanaged-") as folder_name:
+        folder = Path(folder_name).resolve()
+        address, process = start(folder, controller, managed=False)
+        try:
+            for _ in range(100):
+                if process.poll() is not None:
+                    raise RuntimeError("Unmanaged server stopped during startup")
+                try:
+                    with socket.create_connection(address, timeout=0.3):
+                        break
+                except OSError:
+                    time.sleep(0.08)
+            status = direct_call(address, controller, "status")
+            assert status["managed_project_access"] is False
+            assert status["configured_projects"] == []
+            assert status["access"]["local"]["write_files"] is True
+            direct_call(address, controller, "register_project", id="fixture",
+                        title="Fixture project", root=str(folder / "project"), agents=["local"])
+            status = direct_call(address, controller, "status")
+            assert status["managed_project_access"] is False
+            assert status["configured_projects"] == []
+            assert status["projects"] == [dict(id="fixture", title="Fixture project", agents=["local"])]
+            assert status["project_access"]["fixture"]["files"] is True
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+def swift_body(source, marker):
+    start = source.index(marker)
+    opening = source.index("{", start)
+    depth = 0
+    for index in range(opening, len(source)):
+        if source[index] == "{":
+            depth += 1
+        elif source[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return " ".join(source[opening + 1:index].split())
+    raise AssertionError("unbalanced " + marker)
+
+
+def verify_sources():
+    remote = (ROOT / "Sources/RemoteHost.swift").read_text()
+    activity = (ROOT / "Sources/Activity.swift").read_text()
+    conversation = (ROOT / "Sources/Conversation.swift").read_text()
+    sessions = (ROOT / "Sources/Sessions.swift").read_text()
+    progress = (ROOT / "Sources/TurnProgress.swift").read_text()
+    assert "let managed_project_access: Bool?" in remote
+    assert "let project_access: [String: Access]?" in remote
+    assert "let configured_projects: [String]?" in remote
+    assert "let decision: Bool?" in remote
+    available = swift_body(remote, "func workspaceAvailable")
+    assert available == ("guard let id = session.project, !id.isEmpty else { return true } "
+                         "return projects?.contains { $0.id == id && $0.agents.contains(session.agent) } == true")
+    access = swift_body(remote, "func workspaceAccess")
+    assert access == ("guard workspaceAvailable(session) else { return nil } "
+                      "guard let id = session.project, !id.isEmpty else { return access[session.agent] } "
+                      "if configured_projects?.contains(id) ?? (managed_project_access == true) { "
+                      "return project_access?[id] } return access[session.agent]")
+    assert "if let override = project_access?[id]" not in remote
+    assert "guard workspaceAvailable(session) else { return nil }" in access
+    assert "configured_projects?.contains(id) ?? (managed_project_access == true)" in access
+    assert "return project_access?[id]" in access
+    assert "project_access?[id] ?? access[session.agent]" not in access
+    assert "return access[session.agent]" in access
+    visible = swift_body(progress, "var visibleState: String")
+    assert visible == ('guard state == "running" else { return state } '
+                       'if questions?.contains(where: { $0.state == "pending" }) == true { return "question" } '
+                       'return approval == nil || decision != nil ? state : "approval"')
+    assert 'return approval == nil || decision != nil ? state : "approval"' in visible
+    assert "let waiting: Bool?" in activity
+    assert ('private static let pendingKinds = ["AgentQuestion", "WorkflowQuestion", "PermissionRequested"]'
+            in activity)
+    assert ("private var resolved: Bool { waiting == false && WorkspaceNotice.pendingKinds.contains(kind) }"
+            in activity)
+    category = swift_body(activity, "var category: Int")
+    assert "if waiting == true { return 2 }" in category
+    assert "WorkspaceNotice.pendingKinds.contains(kind) && waiting == true" not in category
+    assert "if resolved { return 0 }" in category
+    assert 'case "TaskFailed", "TaskInterrupted", "WorkflowFailed", "FileWriteFailed": return 3' in category
+    assert "access: info.workspaceAccess(session)" in activity
+    assert "info.access[" not in activity
+    assert 'return "历史记录"' in activity
+    assert "if item.decision == nil, let id = item.approval, let detail = item.approval_details" in conversation
+    assert 'metric(active.filter(\\.needsAction).count, "待办会话"' in sessions
+    assert 'cards.filter(\\.needsAction).count' not in sessions
+    assert ('private var choices: [HostProject] { projects.filter { p in '
+            'p.agents.contains { agents.contains($0) } } }') in sessions
+    assert "projects.first { $0.id == id }?.agents.filter { agents.contains($0) } ?? []" in sessions
+    assert "selected.agents.filter { info.agents.contains($0) }" in sessions
+    assert 'Text("\\(availableAgents.count) 个 Agent  ·  \\(roleTitle(role))")' in sessions
+
+
 def run(folder, mode):
     controller = secrets.token_hex(24)
     os.environ["ASTER_TEST_CA"] = str(folder / "test.pem")
@@ -259,8 +421,15 @@ def run(folder, mode):
             os.environ["ASTER_TEST_SESSION"] = session
             call("memory", session=session, action=dict(op="save", scope="session",
                  title="写作约定", text="Keep the review short."))
+            if mode == "check":
+                verify_project_access(controller, folder / "project")
+                verify_unmanaged_access(controller)
             if mode == "ios":
                 run_id = workspace_activity(session)
+                notices = call("inbox")
+                waiting = next(notice for notice in notices
+                               if notice["kind"] == "WorkflowQuestion" and notice["reference"] == run_id)
+                assert waiting["waiting"] is True
                 test = gateway.pair_test = PairTest(controller)
                 environment = {**os.environ, "ASTER_PAIR_PROOF": test.proof}
                 del environment["ASTER_TEST_TOKEN"]
@@ -273,6 +442,7 @@ def run(folder, mode):
                     test.close()
                 assert call("workflow", action=dict(op="inspect", run=run_id))["run"]["output"] == "core"
                 assert any(notice["kind"] == "WorkflowQuestion" and notice["seen"] for notice in notices)
+                assert next(notice for notice in notices if notice["seq"] == waiting["seq"])["waiting"] is False
                 runtime = next(p["runtime"] for p in call("status")["agent_details"] if p["name"] == "local")
                 assert runtime["revision"] == 2 and runtime["enabled"]
                 sid, = [row["session"]["id"] for row in call("board") if row["session"]["agent"] == "steering"]
@@ -301,11 +471,20 @@ def run(folder, mode):
                 print("PASS: simulator-only invitation, enrollment, approval, reuse denial and revocation")
                 run_id = workspace_activity(session)
                 assert call("board")[0]["session"]["id"] == session
+                notices = call("inbox")
+                waiting = next(notice for notice in notices
+                               if notice["kind"] == "WorkflowQuestion" and notice["reference"] == run_id)
+                assert waiting["waiting"] is True
                 call("workflow", action=dict(op="answer", run=run_id, node="scope", text="core"))
+                notices = call("inbox")
+                assert next(notice for notice in notices if notice["seq"] == waiting["seq"])["waiting"] is False
+                project_session = call("create", title="项目验收", agent="local", project="fixture")
+                assert project_session["project"] == "fixture"
                 assert call("workspace", session=session, action=dict(op="read", path="README.md")) == "Draft"
                 project = (ROOT / "project.yml").read_text()
                 assert "CFBundleURLSchemes: [aster]" in project
                 assert ".onOpenURL(perform: receive)" in (ROOT / "Sources/AsterApp.swift").read_text()
+                verify_sources()
                 revoke(controller, device_id)
                 print("PASS: TLS fixture, Server, scoped memory and isolated iOS configuration")
                 return

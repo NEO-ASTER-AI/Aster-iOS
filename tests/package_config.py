@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Offline iOS metadata and provisioning policy guards. No signing identities required."""
+import argparse
 from copy import deepcopy
 from datetime import datetime, timedelta
 import hashlib
 from pathlib import Path
 import plistlib
+import subprocess
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from ios_archive import BUNDLE, export_options, metadata, validate_profile, verify_metadata
+from ios_archive import BUNDLE, archive, export_options, metadata, validate_profile, verify_metadata
 
 
 class PackageConfig(unittest.TestCase):
@@ -34,6 +38,29 @@ class PackageConfig(unittest.TestCase):
         info = plistlib.loads(plist_path.read_bytes())
         schemes = [s for item in info["CFBundleURLTypes"] for s in item["CFBundleURLSchemes"]]
         self.assertIn("aster", schemes)
+
+    def test_archive_stages_and_verifies_info_plist(self):
+        version, _default_build = metadata()
+        build = "42"
+
+        def fake_run(cmd, cwd=None, **_kwargs):
+            if "archive" in cmd and "xcodebuild" in cmd:
+                project = Path(cwd)
+                self.assertTrue((project / "Config" / "Info.plist").is_file())
+                output = Path(cmd[cmd.index("-archivePath") + 1])
+                app = output / "Products" / "Applications" / "Aster.app"
+                app.mkdir(parents=True)
+                (app / "Info.plist").write_bytes(plistlib.dumps(dict(
+                    CFBundleIdentifier=BUNDLE, CFBundleShortVersionString=version,
+                    CFBundleVersion=build, CFBundleSupportedPlatforms=["iPhoneOS"],
+                    CFBundleExecutable="Aster",
+                    CFBundleURLTypes=[{"CFBundleURLSchemes": ["aster"]}])))
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with tempfile.TemporaryDirectory() as tmp, patch("subprocess.run", side_effect=fake_run):
+            archive(argparse.Namespace(build=build, unsigned_check=True, team=None,
+                                           certificate_sha256=None),
+                    Path(tmp))
 
     def test_distribution_policy(self):
         team = "ABCD123456"

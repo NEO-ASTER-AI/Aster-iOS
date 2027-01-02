@@ -99,7 +99,7 @@ def archive(args, workspace):
     project = workspace / "ios"
     project.mkdir()
     shutil.copy(IOS / "project.yml", project)
-    for folder in ("Sources", "UITests"):
+    for folder in ("Config", "Sources", "UITests"):
         shutil.copytree(IOS / folder, project / folder, ignore=shutil.ignore_patterns("LocalFixture.plist"))
     subprocess.run(["xcodegen", "generate"], check=True, cwd=project)
     output = workspace / "Aster.xcarchive"

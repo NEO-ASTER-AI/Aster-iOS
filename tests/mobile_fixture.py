@@ -7,6 +7,7 @@ import http.server
 import json
 import os
 from pathlib import Path
+import plistlib
 import secrets
 import shutil
 import socket
@@ -505,7 +506,9 @@ def run(folder, mode):
                 assert project_session["project"] == "fixture"
                 assert call("workspace", session=session, action=dict(op="read", path="README.md")) == "Draft"
                 project = (ROOT / "project.yml").read_text()
-                assert "CFBundleURLSchemes: [aster]" in project
+                info_plist = plistlib.loads((ROOT / "Config" / "Info.plist").read_bytes())
+                schemes = [s for item in info_plist.get("CFBundleURLTypes", []) for s in item["CFBundleURLSchemes"]]
+                assert "aster" in schemes, info_plist.get("CFBundleURLTypes")
                 assert ".onOpenURL(perform: receive)" in (ROOT / "Sources/AsterApp.swift").read_text()
                 verify_sources()
                 revoke(controller, device_id)

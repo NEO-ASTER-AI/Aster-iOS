@@ -4,8 +4,11 @@ from copy import deepcopy
 from datetime import datetime, timedelta
 import hashlib
 from pathlib import Path
+import plistlib
 import sys
 import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from ios_archive import BUNDLE, export_options, metadata, validate_profile, verify_metadata
@@ -15,12 +18,22 @@ class PackageConfig(unittest.TestCase):
     def test_ipa_metadata(self):
         version, build = metadata()
         app = dict(CFBundleIdentifier=BUNDLE, CFBundleShortVersionString=version,
-                   CFBundleVersion=build, CFBundleSupportedPlatforms=["iPhoneOS"])
+                   CFBundleVersion=build, CFBundleSupportedPlatforms=["iPhoneOS"],
+                   CFBundleURLTypes=[{"CFBundleURLSchemes": ["aster"]}])
         verify_metadata(app, version, build)
         for field, value in (("CFBundleIdentifier", "other"), ("CFBundleShortVersionString", "1.2.3-test"),
-                             ("CFBundleVersion", "incorrect"), ("CFBundleSupportedPlatforms", ["iPhoneSimulator"])):
+                             ("CFBundleVersion", "incorrect"), ("CFBundleSupportedPlatforms", ["iPhoneSimulator"]),
+                             ("CFBundleURLTypes", []), ("CFBundleURLTypes", [{"CFBundleURLSchemes": ["other"]}])):
             with self.assertRaises(ValueError):
                 verify_metadata({**app, field: value}, version, build)
+
+    def test_source_info_plist_registers_pair_scheme(self):
+        plist_path = ROOT / "Config" / "Info.plist"
+        project = (ROOT / "project.yml").read_text()
+        self.assertIn(f"INFOPLIST_FILE: {plist_path.relative_to(ROOT)}", project)
+        info = plistlib.loads(plist_path.read_bytes())
+        schemes = [s for item in info["CFBundleURLTypes"] for s in item["CFBundleURLSchemes"]]
+        self.assertIn("aster", schemes)
 
     def test_distribution_policy(self):
         team = "ABCD123456"

@@ -55,8 +55,10 @@ def export_options(team, profile_id, identity):
 
 
 def verify_metadata(info, version, build):
+    schemes = [s for item in info.get("CFBundleURLTypes", []) for s in item.get("CFBundleURLSchemes", [])]
     if (info["CFBundleIdentifier"] != BUNDLE or info["CFBundleShortVersionString"] != version
-            or str(info["CFBundleVersion"]) != build or info["CFBundleSupportedPlatforms"] != ["iPhoneOS"]):
+            or str(info["CFBundleVersion"]) != build or info["CFBundleSupportedPlatforms"] != ["iPhoneOS"]
+            or "aster" not in schemes):
         raise ValueError("Unexpected device application metadata")
 
 

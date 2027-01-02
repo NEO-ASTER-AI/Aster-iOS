@@ -95,15 +95,19 @@ struct ConnectionView: View {
         }
     }
     @ViewBuilder private var invitationFields: some View {
-        Picker("邀请格式", selection: $manualPair) {
+        Picker("邀请格式", selection: Binding(
+            get: { manualPair },
+            set: { value in
+                manualPair = value
+                invitationID = ""
+                code = ""
+                link = ""
+                error = ""
+            }
+        )) {
             Text("邀请链接").tag(false)
             Text("手动填写").tag(true)
-        }.pickerStyle(.segmented).onChange(of: manualPair) { _, _ in
-            invitationID = ""
-            code = ""
-            link = ""
-            error = ""
-        }
+        }.pickerStyle(.segmented)
         if manualPair {
             TextField("邀请 ID", text: $invitationID)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -143,19 +147,24 @@ struct ConnectionView: View {
                     Section {
                         VStack(alignment: .leading, spacing: 22) {
                             AsterHeader()
-                            Picker("连接方式", selection: $pairing) {
+                            // Reset fields only on user taps; receive() also flips
+                            // pairing programmatically and must keep its link.
+                            Picker("连接方式", selection: Binding(
+                                get: { pairing },
+                                set: { value in
+                                    pairing = value
+                                    link = ""
+                                    token = ""
+                                    invitationID = ""
+                                    code = ""
+                                    invitation = nil
+                                    error = ""
+                                }
+                            )) {
                                 Text("令牌登录").tag(false)
                                 Text("邀请配对").tag(true)
                             }
                             .pickerStyle(.segmented)
-                            .onChange(of: pairing) { _, _ in
-                                link = ""
-                                token = ""
-                                invitationID = ""
-                                code = ""
-                                invitation = nil
-                                error = ""
-                            }
                         }
                         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     }.listRowBackground(Color.clear)

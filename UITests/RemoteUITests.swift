@@ -71,6 +71,11 @@ final class RemoteUITests: XCTestCase {
             _ = control("inviteLink")
             XCTAssertFalse(app.alerts.firstMatch.exists)
             fill("deviceName", "Simulator")
+            // Enabled requires a non-empty name and deep-link link value.
+            let enabled = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "isEnabled == true"),
+                object: control("requestPairing"))
+            XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed)
             control("requestPairing").tap()
             let confirm = app.alerts.buttons["提交"].firstMatch
             XCTAssertTrue(confirm.waitForExistence(timeout: 15))

@@ -509,7 +509,10 @@ def run(folder, mode):
                 info_plist = plistlib.loads((ROOT / "Config" / "Info.plist").read_bytes())
                 schemes = [s for item in info_plist.get("CFBundleURLTypes", []) for s in item["CFBundleURLSchemes"]]
                 assert "aster" in schemes, info_plist.get("CFBundleURLTypes")
-                assert ".onOpenURL(perform: receive)" in (ROOT / "Sources/AsterApp.swift").read_text()
+                app_view = (ROOT / "Sources/AsterApp.swift").read_text()
+                assert ".onOpenURL(perform: receive)" in app_view
+                assert ".onChange(of: pairing)" not in app_view
+                assert 'Picker("连接方式", selection: Binding(' in app_view
                 verify_sources()
                 revoke(controller, device_id)
                 print("PASS: TLS fixture, Server, scoped memory and isolated iOS configuration")

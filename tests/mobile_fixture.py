@@ -73,8 +73,13 @@ class PairTest:
             "code": ticket["code"],
             "host": f"https://localhost:{os.environ['ASTER_TEST_PORT']}",
         })
-        subprocess.run(["xcrun", "simctl", "openurl", udid, "aster://pair?" + query],
-                       check=True, timeout=20, capture_output=True)
+        result = subprocess.run(
+            ["xcrun", "simctl", "openurl", udid, "aster://pair?" + query],
+            timeout=20, capture_output=True)
+        # SpringBoard confirmation makes openurl exit non-zero even when the prompt
+        # is on screen; XCTest handles that button and asserts the delivered form.
+        print(f"simctl openurl rc={result.returncode} "
+              f"stderr={result.stderr.decode(errors='replace').strip()[:300]}", flush=True)
 
     def invite(self):
         ticket = request("/v1/call", dict(method="invite", role="maintainer"), self.controller)
@@ -109,8 +114,8 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         if test.open_on_simulator:
             try:
                 test.open_link(ticket)
-            except (OSError, subprocess.SubprocessError):
-                return self.send_error(500)
+            except (OSError, subprocess.SubprocessError) as exc:
+                print(f"simctl openurl exception: {exc}", flush=True)
         body = json.dumps(ticket).encode()
         self.send_response(200)
         self.send_header("Cache-Control", "no-store")

@@ -53,13 +53,19 @@ final class RemoteUITests: XCTestCase {
                 throw URLError(.badServerResponse)
             }
             // The host fixture opens the one-time aster://pair link via simctl.
-            // On iOS 26 XCUIDevice.system.open fails with LSApplicationWorkspace
-            // error 115 while SpringBoard still prompts for confirmation.
-            // The link only fills the form; the user confirms the host below.
+            // On iOS 26 opening may still show SpringBoard confirmation and report
+            // LSApplicationWorkspace error 115. The link only fills the form; the
+            // user confirms the host below, which inviteLink verifies.
             let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-            for label in ["Open", "打开"] {
-                let button = springboard.buttons[label].firstMatch
-                if button.waitForExistence(timeout: 2) { button.tap(); break }
+            let field = app.descendants(matching: .any).matching(identifier: "inviteLink").firstMatch
+            for _ in 0..<10 {
+                if field.exists { break }
+                var tapped = false
+                for label in ["Open", "打开"] {
+                    let button = springboard.buttons[label].firstMatch
+                    if button.exists { button.tap(); tapped = true; break }
+                }
+                if !tapped { try? await Task.sleep(for: .milliseconds(500)) }
             }
             app.activate()
             _ = control("inviteLink")

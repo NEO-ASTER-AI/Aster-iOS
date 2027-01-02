@@ -55,11 +55,12 @@ with open("UITests/LocalFixture.plist", "xb") as dest:
 PY
 xcodegen generate
 xcode_timeouts=()
+# Intel runners need ~400s for these long multi-screen flows; default 180s fails them.
 if xcodebuild -help 2>&1 | grep -q -- '-default-test-execution-time-allowance'; then
-  xcode_timeouts=(-test-timeouts-enabled YES -default-test-execution-time-allowance 180
-    -maximum-test-execution-time-allowance 300)
+  xcode_timeouts=(-test-timeouts-enabled YES -default-test-execution-time-allowance 540
+    -maximum-test-execution-time-allowance 720)
 elif xcodebuild -help 2>&1 | grep -q -- '-defaultTestExecutionTimeAllowance'; then
-  xcode_timeouts=(-defaultTestExecutionTimeAllowance 180 -maximumTestExecutionTimeAllowance 300)
+  xcode_timeouts=(-defaultTestExecutionTimeAllowance 540 -maximumTestExecutionTimeAllowance 720)
 fi
 xcodebuild test -project Aster.xcodeproj -scheme Aster -destination "platform=iOS Simulator,id=$device" \
   -parallel-testing-enabled NO -only-testing:AsterUITests -derivedDataPath build \

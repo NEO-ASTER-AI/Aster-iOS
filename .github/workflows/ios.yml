@@ -6,8 +6,10 @@ on:
 permissions:
   contents: read
 jobs:
+  # The simulator runs the fixture binary built in the first job. Keep both
+  # hosts on Intel so ARM runner shortages don't block the iPhoneOS build.
   fixture:
-    runs-on: macos-15
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -25,7 +27,7 @@ jobs:
           retention-days: 1
   ios:
     needs: fixture
-    runs-on: macos-15
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: .

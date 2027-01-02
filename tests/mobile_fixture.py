@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,11 +59,22 @@ extendedKeyUsage=serverAuth
 class PairTest:
     """Only the isolated test gateway can issue a simulator invitation.
     Nothing distributed in Aster knows about this fixture."""
-    def __init__(self, controller):
+    def __init__(self, controller, open_on_simulator=False):
         self.controller = controller
+        self.open_on_simulator = open_on_simulator
         self.proof = secrets.token_hex(32)
         self.tickets = {}
         self.devices = []
+
+    def open_link(self, ticket):
+        udid = (ROOT / "build" / "simulator-udid").read_text().strip()
+        query = urllib.parse.urlencode({
+            "id": ticket["id"],
+            "code": ticket["code"],
+            "host": f"https://localhost:{os.environ['ASTER_TEST_PORT']}",
+        })
+        subprocess.run(["xcrun", "simctl", "openurl", udid, "aster://pair?" + query],
+                       check=True, timeout=20, capture_output=True)
 
     def invite(self):
         ticket = request("/v1/call", dict(method="invite", role="maintainer"), self.controller)
@@ -93,7 +105,13 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         if not test or self.path != "/fixture/invitation" or not secrets.compare_digest(
                 self.headers.get("Authorization", ""), "Bearer " + test.proof):
             return self.send_error(404)
-        body = json.dumps(test.invite()).encode()
+        ticket = test.invite()
+        if test.open_on_simulator:
+            try:
+                test.open_link(ticket)
+            except (OSError, subprocess.SubprocessError):
+                return self.send_error(500)
+        body = json.dumps(ticket).encode()
         self.send_response(200)
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Type", "application/json")
@@ -430,7 +448,7 @@ def run(folder, mode):
                 waiting = next(notice for notice in notices
                                if notice["kind"] == "WorkflowQuestion" and notice["reference"] == run_id)
                 assert waiting["waiting"] is True
-                test = gateway.pair_test = PairTest(controller)
+                test = gateway.pair_test = PairTest(controller, open_on_simulator=True)
                 environment = {**os.environ, "ASTER_PAIR_PROOF": test.proof}
                 del environment["ASTER_TEST_TOKEN"]
                 print("::add-mask::" + test.proof, flush=True)

@@ -12,8 +12,10 @@ print(*options[0])')
 device=$(xcrun simctl create "Aster-UITests-$GITHUB_RUN_ID" "$model" "$runtime")
 out="$PWD/build/remote.xcresult"
 screens="$PWD/build/remote-attachments"
+mkdir -p "$PWD/build"
+printf '%s\n' "$device" > "$PWD/build/simulator-udid"
 cleanup() {
-  rm -f UITests/LocalFixture.plist
+  rm -f UITests/LocalFixture.plist "$PWD/build/simulator-udid"
   if [[ -d $out ]]; then
     xcrun xcresulttool get test-results summary --path "$out" | python3 -c '
 import json, sys

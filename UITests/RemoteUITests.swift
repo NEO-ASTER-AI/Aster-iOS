@@ -46,21 +46,16 @@ final class RemoteUITests: XCTestCase {
         // fixture for a fresh single-use ticket.
         let paired = app.buttons["pairedHost"].firstMatch
         if !paired.waitForExistence(timeout: 5) {
-            struct Ticket: Decodable { let id, code: String }
             var invitation = URLRequest(url: try XCTUnwrap(URL(string: url + "/fixture/invitation")))
             invitation.setValue("Bearer " + proof, forHTTPHeaderField: "Authorization")
-            let (data, response) = try await URLSession.shared.data(for: invitation)
+            let (_, response) = try await URLSession.shared.data(for: invitation)
             guard let reply = response as? HTTPURLResponse, reply.statusCode == 200 else {
                 throw URLError(.badServerResponse)
             }
-            let ticket = try JSONDecoder().decode(Ticket.self, from: data)
-            var components = URLComponents(string: "aster://pair")!
-            components.queryItems = [URLQueryItem(name: "id", value: ticket.id),
-                                     URLQueryItem(name: "code", value: ticket.code),
-                                     URLQueryItem(name: "host", value: url)]
-            // System Camera or another scanner opens the same deep link. It only
-            // fills the form; the user still confirms the host before enrollment.
-            XCUIDevice.shared.system.open(components.url!)
+            // The host fixture opens the one-time aster://pair link via simctl.
+            // On iOS 26 XCUIDevice.system.open fails with LSApplicationWorkspace
+            // error 115 while SpringBoard still prompts for confirmation.
+            // The link only fills the form; the user confirms the host below.
             let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             for label in ["Open", "打开"] {
                 let button = springboard.buttons[label].firstMatch
